@@ -35,13 +35,22 @@ class GamepadReportTest {
         state.rightTrigger = 50
         val report = GamepadReport.encode(state)
         assertEquals(1, report[0].toInt() and 0xFF)
-        assertEquals(1, report[1].toInt() and 0xFF)
+        assertEquals(4, report[1].toInt() and 0xFF)
         assertEquals(2, report[2].toInt() and 0x0F)
         assertEquals(255, report[3].toInt() and 0xFF)
         assertEquals(0, report[4].toInt() and 0xFF)
         assertEquals(0, report[5].toInt() and 0xFF)
         assertEquals(255, report[6].toInt() and 0xFF)
         assertEquals(0x8000 + (150 * 0x7FFF / 255), zAxis(report))
+    }
+
+    @Test
+    fun leftAndRightStickClicksUseStandardButtonsNineAndTen() {
+        val state = GamepadState()
+        state.buttons[Buttons.L3] = true
+        state.buttons[Buttons.R3] = true
+        val report = GamepadReport.encode(state)
+        assertEquals(0x03, report[1].toInt() and 0xFF)
     }
 
     @Test

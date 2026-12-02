@@ -65,8 +65,10 @@ the PC pairs to it like any Bluetooth controller.
 | X / □ | button 3 |
 | Y / △ | button 4 |
 | LB / L1, RB / R1 | buttons 5, 6 |
-| View/Share, Menu/Options, Guide/PS | buttons 7, 8, 9 |
-| L3 / R3 | buttons 10, 11 (quick tap on a stick) |
+| View/Share, Menu/Options | buttons 7, 8 |
+| L3 / R3 | buttons 9, 10 |
+| Guide / PS | button 11 |
+| L3 / R3 | buttons 9, 10 (quick tap on a stick) |
 | D-pad | hat switch 0–7, 8 = neutral |
 | Left stick | X, Y (0–255, center 128) |
 | Right stick | Rx, Ry (0–255, center 128) |
