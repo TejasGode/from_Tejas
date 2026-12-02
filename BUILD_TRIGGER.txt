@@ -1,0 +1,1 @@
+Temporary trigger file for the PocketPad HID fix Actions build. Remove with the temporary branch after the APK is retrieved.
