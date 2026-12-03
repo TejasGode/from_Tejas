@@ -94,6 +94,34 @@ class GamepadReportTest {
     }
 
     @Test
+    fun getReportPayloadHonorsWindowsRequestedBufferSize() {
+        val encoded = GamepadReport.encode(GamepadState().apply {
+            buttons[0] = true
+            leftX = 0
+        })
+
+        val normal = GamepadReport.prepareGetReport(encoded, 0)
+        assertEquals(9, normal.size)
+        assertTrue(normal.contentEquals(encoded))
+
+        val padded = GamepadReport.prepareGetReport(encoded, 32)
+        assertEquals(32, padded.size)
+        for (index in encoded.indices) {
+            assertEquals(encoded[index], padded[index])
+        }
+        for (index in encoded.size until padded.size) {
+            assertEquals(0, padded[index].toInt())
+        }
+    }
+
+    @Test
+    fun getReportRejectsOversizedHostBufferRequests() {
+        assertThrows(IllegalArgumentException::class.java) {
+            GamepadReport.prepareGetReport(GamepadReport.encode(GamepadState()), 4097)
+        }
+    }
+
+    @Test
     fun tooSmallOutputBufferIsRejected() {
         assertThrows(IllegalArgumentException::class.java) {
             GamepadReport.encode(GamepadState(), ByteArray(8))
