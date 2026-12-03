@@ -1,13 +1,14 @@
 package com.pocketpad.app.hid
 
 /**
- * Bluetooth HID over GATT gamepad Report Map.
+ * Bluetooth HID over GATT Report Map using Microsoft's documented default
+ * DirectInput Gamepad usage mapping.
  *
- * The Report characteristic is identified as Report ID 0 / Input Report in
- * its Report Reference descriptor because the Report Map has no Report ID item.
+ * Wire payload: 16 buttons + hat/padding + X, Y, Rx, Ry (8-bit each)
+ * + Z (16-bit centered trigger axis) = 9 bytes.
  *
- * Wire payload: 2 button bytes + hat/padding byte + 6 independent 8-bit axes = 9 bytes.
- * Axis order: X, Y, Rx, Ry, Z (left trigger), Rz (right trigger).
+ * HOGP Report Reference is Report ID 0 / Input Report because the Report Map
+ * intentionally contains no Report ID item.
  */
 object BleHidDescriptor {
     const val REPORT_LENGTH = 9
@@ -49,12 +50,20 @@ object BleHidDescriptor {
         0x09, 0x31,             //   Usage (Y) - Left Stick Y
         0x09, 0x33,             //   Usage (Rx) - Right Stick X
         0x09, 0x34,             //   Usage (Ry) - Right Stick Y
-        0x09, 0x32,             //   Usage (Z) - Left Trigger
-        0x09, 0x35,             //   Usage (Rz) - Right Trigger
         0x15, 0x00,             //   Logical Minimum (0)
         0x25, 0xFF.toByte(),    //   Logical Maximum (255)
         0x75, 0x08,             //   Report Size (8)
-        0x95.toByte(), 0x06,    //   Report Count (6)
+        0x95.toByte(), 0x04,    //   Report Count (4)
+        0x81.toByte(), 0x02,    //   Input (Data, Variable, Absolute)
+
+        0x09, 0x32,             //   Usage (Z) - combined LT/RT
+        0x16, 0x00, 0x00,       //   Logical Minimum (0), 16-bit
+        0x26, 0xFF.toByte(), 0xFF.toByte(), // Logical Maximum (65535)
+        0x36, 0x00, 0x00,       //   Physical Minimum (0)
+        0x46, 0xFF.toByte(), 0xFF.toByte(), // Physical Maximum (65535)
+        0x65, 0x00,             //   Unit (None)
+        0x75, 0x10,             //   Report Size (16)
+        0x95.toByte(), 0x01,    //   Report Count (1)
         0x81.toByte(), 0x02,    //   Input (Data, Variable, Absolute)
 
         0xC0.toByte()           // End Collection
