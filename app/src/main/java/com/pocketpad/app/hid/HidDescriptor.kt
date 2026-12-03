@@ -6,12 +6,10 @@ package com.pocketpad.app.hid
  * Report ID 1, 13 data bytes:
  *   0..1  : 16 buttons
  *   2     : 4-bit hat + 4-bit padding
- *   3..10 : X, Y, Rx, Ry (four 16-bit axes)
+ *   3..10 : X, Y, Rx, Ry (four 16-bit stick axes)
  *   11..12: Z (16-bit combined trigger axis, LT - RT)
- *   13..14: Brake (16-bit independent left trigger)
- *   15..16: Accelerator (16-bit independent right trigger)
  *
- * All axes use 0x0000..0xFFFF; stick centers are 0x8000.
+ * All five axes use 0x0000..0xFFFF; stick centers are 0x8000.
  */
 object HidDescriptor {
     val GAMEPAD: ByteArray = bytes(
@@ -58,14 +56,6 @@ object HidDescriptor {
         0x09, 0x32,             //   Usage (Z) - Left Trigger minus Right Trigger
         0x75, 0x10,             //   Report Size (16)
         0x95, 0x01,             //   Report Count (1)
-        0x81, 0x02,             //   Input (Data, Var, Abs)
-        0x05, 0x02,             //   Usage Page (Simulation Controls)
-        0x09, 0xC5,             //   Usage (Brake) - independent left trigger
-        0x09, 0xC4,             //   Usage (Accelerator) - independent right trigger
-        0x15, 0x00,             //   Logical Minimum (0)
-        0x26, 0xFF, 0xFF,       //   Logical Maximum (65535), 16-bit
-        0x75, 0x10,             //   Report Size (16)
-        0x95, 0x02,             //   Report Count (2)
         0x81, 0x02,             //   Input (Data, Var, Abs)
         0xC0                    // End Collection
     )
