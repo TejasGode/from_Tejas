@@ -18,6 +18,7 @@ import android.view.MotionEvent
 import android.view.View
 import com.pocketpad.app.input.Buttons
 import com.pocketpad.app.input.GamepadState
+import com.pocketpad.app.input.GamepadInputMapper
 import kotlin.math.abs
 import kotlin.math.atan2
 import kotlin.math.cos
@@ -355,10 +356,8 @@ class GamepadView @JvmOverloads constructor(
         }
         val nx = (dx / radius).coerceIn(-1f, 1f)
         val ny = (dy / radius).coerceIn(-1f, 1f)
-        val ax = (GamepadState.CENTER + if (nx < 0f) nx * 128f else nx * 127f)
-            .roundToInt().coerceIn(0, 255)
-        val ay = (GamepadState.CENTER + if (ny < 0f) ny * 128f else ny * 127f)
-            .roundToInt().coerceIn(0, 255)
+        val ax = GamepadInputMapper.stickAxis(dx, radius)
+        val ay = GamepadInputMapper.stickAxis(dy, radius)
         if (left) {
             state.leftX = ax
             state.leftY = ay
@@ -371,19 +370,13 @@ class GamepadView @JvmOverloads constructor(
     private fun applyDpad(x: Float, y: Float) {
         val dx = x - dpad.x
         val dy = y - dpad.y
-        if (hypot(dx, dy) < unit * 0.025f) {
-            state.hat = GamepadState.HAT_NEUTRAL
-            return
-        }
-        val angle = Math.toDegrees(atan2(dy.toDouble(), dx.toDouble()))
-        state.hat = Math.floorMod(Math.round((angle + 90.0) / 45.0).toInt(), 8)
+        state.hat = GamepadInputMapper.hatDirection(dx, dy, unit * 0.025f)
     }
 
     private fun applyTrigger(index: Int, y: Float) {
         val rect = if (index == 0) ltRect else rtRect
         if (rect.height() <= 0f) return
-        val travel = ((y - rect.top) / (rect.height() * 0.7f)).coerceIn(0f, 1f)
-        val value = (travel * 255f).roundToInt()
+        val value = GamepadInputMapper.triggerAxis(y, rect.top, rect.height())
         if (index == 0) {
             state.leftTrigger = value
         } else {
