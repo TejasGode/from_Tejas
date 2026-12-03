@@ -6,6 +6,8 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
 import android.bluetooth.BluetoothAdapter
+import android.bluetooth.BluetoothClass
+import android.bluetooth.BluetoothDevice
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -26,17 +28,45 @@ import java.util.concurrent.Executor
  */
 class HidService : Service() {
 
+    private val TAG = "HidService"
     private var gamepad: HidGamepad? = null
     private var receiverRegistered = false
 
     /** Re-register the HID profile when Bluetooth is switched back on. */
     private val bluetoothStateReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
-            if (intent.action != BluetoothAdapter.ACTION_STATE_CHANGED) return
-            when (intent.getIntExtra(BluetoothAdapter.EXTRA_STATE, BluetoothAdapter.ERROR)) {
-                BluetoothAdapter.STATE_ON -> gamepad?.start()
-                BluetoothAdapter.STATE_TURNING_OFF, BluetoothAdapter.STATE_OFF ->
-                    ControllerHub.updateStatus("Bluetooth is off — turn it on")
+            when (intent.action) {
+                BluetoothAdapter.ACTION_STATE_CHANGED -> {
+                    when (intent.getIntExtra(BluetoothAdapter.EXTRA_STATE, BluetoothAdapter.ERROR)) {
+                        BluetoothAdapter.STATE_ON -> gamepad?.start()
+                        BluetoothAdapter.STATE_TURNING_OFF, BluetoothAdapter.STATE_OFF ->
+                            ControllerHub.updateStatus("Bluetooth is off — turn it on")
+                    }
+                }
+                BluetoothDevice.ACTION_BOND_STATE_CHANGED -> {
+                    val state = intent.getIntExtra(BluetoothDevice.EXTRA_BOND_STATE, BluetoothDevice.ERROR)
+                    if (state != BluetoothDevice.BOND_BONDED) return
+                    val device = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                        intent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE, BluetoothDevice::class.java)
+                    } else {
+                        @Suppress("DEPRECATION")
+                        intent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE)
+                    } ?: return
+                    // Do not try to connect the gamepad profile to headphones, watches or phones.
+                    // Desktop/laptop hosts normally advertise the COMPUTER major class. If the
+                    // class is unavailable, the user can still select the host from Pair / Retry.
+                    val isComputer = try {
+                        device.bluetoothClass?.majorDeviceClass == BluetoothClass.Device.Major.COMPUTER
+                    } catch (e: SecurityException) {
+                        false
+                    }
+                    if (isComputer) {
+                        ControllerHub.updateStatus("Windows PC paired — opening controller connection…")
+                        gamepad?.connectTo(device)
+                    } else {
+                        Log.i(TAG, "Ignoring non-computer bonded device for HID gamepad")
+                    }
+                }
             }
         }
     }
@@ -59,7 +89,9 @@ class HidService : Service() {
         gamepad = controller
         ControllerHub.gamepad = controller
 
-        val filter = IntentFilter(BluetoothAdapter.ACTION_STATE_CHANGED)
+        val filter = IntentFilter(BluetoothAdapter.ACTION_STATE_CHANGED).apply {
+            addAction(BluetoothDevice.ACTION_BOND_STATE_CHANGED)
+        }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             registerReceiver(bluetoothStateReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
         } else {
