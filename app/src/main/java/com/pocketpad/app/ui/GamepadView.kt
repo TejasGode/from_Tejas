@@ -20,7 +20,6 @@ import com.pocketpad.app.input.Buttons
 import com.pocketpad.app.input.GamepadState
 import com.pocketpad.app.input.GamepadInputMapper
 import kotlin.math.abs
-import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.hypot
 import kotlin.math.min
@@ -354,8 +353,6 @@ class GamepadView @JvmOverloads constructor(
             dx *= limit
             dy *= limit
         }
-        val nx = (dx / radius).coerceIn(-1f, 1f)
-        val ny = (dy / radius).coerceIn(-1f, 1f)
         val ax = GamepadInputMapper.stickAxis(dx, radius)
         val ay = GamepadInputMapper.stickAxis(dy, radius)
         if (left) {
