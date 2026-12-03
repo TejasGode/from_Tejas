@@ -225,13 +225,14 @@ class HidGamepad(
                 return
             }
 
+            val queuedHost = pendingConnect
+            pendingConnect = null
+            if (queuedHost != null) {
+                connectTo(queuedHost)
+                return
+            }
+
             if (pluggedDevice == null) {
-                val queuedHost = pendingConnect
-                pendingConnect = null
-                if (queuedHost != null) {
-                    connectTo(queuedHost)
-                    return
-                }
                 if (reconnectLastDevice()) return
                 listener.onStatus(
                     "Controller ready — pair with Windows once; PocketPad will then connect automatically"
