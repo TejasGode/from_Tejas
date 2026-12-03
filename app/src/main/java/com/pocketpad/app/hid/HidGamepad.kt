@@ -329,16 +329,8 @@ class HidGamepad(
                     // the host-requested buffer. The report descriptor still defines
                     // the meaningful first GamepadReport.LENGTH bytes; pad any extra
                     // response bytes with zeroes for a larger control-transfer request.
-                    val responseLength = maxOf(GamepadReport.LENGTH, bufferSize)
-                    if (responseLength > MAX_GET_REPORT_BUFFER) {
-                        Log.e(TAG, "GET_REPORT requested an unreasonable buffer size=" + responseLength)
-                        return
-                    }
-                    val response = ByteArray(responseLength)
-                    latestReport.copyInto(response, endIndex = minOf(latestReport.size, response.size))
-                    val accepted = hid.replyReport(
-                        device, type, GamepadReport.REPORT_ID.toByte(), response
-                    )
+                    val response = GamepadReport.prepareGetReport(latestReport, bufferSize)
+                    val accepted = hid.replyReport(device, type, id, response)
                     Log.i(TAG, "GET_REPORT reply accepted=" + accepted +
                         " responseLength=" + response.size)
                     if (!accepted) {
@@ -348,6 +340,8 @@ class HidGamepad(
                     Log.w(TAG, "Unsupported GET_REPORT type/id: type=" +
                         (type.toInt() and 0xFF) + " id=" + requestedId)
                 }
+            } catch (e: IllegalArgumentException) {
+                Log.e(TAG, "GET_REPORT buffer was invalid", e)
             } catch (e: SecurityException) {
                 Log.e(TAG, "GET_REPORT reply denied", e)
             } catch (e: RuntimeException) {
