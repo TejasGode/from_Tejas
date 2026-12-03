@@ -1,5 +1,6 @@
 package com.pocketpad.app.hid
 
+import android.Manifest
 import android.annotation.SuppressLint
 import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothDevice
@@ -8,109 +9,273 @@ import android.bluetooth.BluetoothHidDeviceAppSdpSettings
 import android.bluetooth.BluetoothManager
 import android.bluetooth.BluetoothProfile
 import android.content.Context
+import android.content.pm.PackageManager
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
 import com.pocketpad.app.input.GamepadState
 import java.util.concurrent.Executor
 
-/**
- * Owns the Bluetooth HID Device registration and pushes gamepad reports to the
- * connected host. Must stay alive in a foreground service: Android unregisters
- * HID apps that leave the foreground.
- */
+/** Manages HID profile acquisition, app registration and the gamepad report stream. */
 class HidGamepad(
     private val context: Context,
     private val executor: Executor,
     private val listener: Listener
 ) {
-    interface Listener {
-        fun onStatus(message: String)
-    }
+    interface Listener { fun onStatus(message: String) }
 
-    private val bluetoothManager =
-        context.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager
-    private val adapter: BluetoothAdapter? = bluetoothManager?.adapter
+    private val manager = context.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager
+    private val adapter: BluetoothAdapter? = manager?.adapter
+    private val handler = Handler(Looper.getMainLooper())
 
     private var hidDevice: BluetoothHidDevice? = null
     private var host: BluetoothDevice? = null
     private var registered = false
     private var connected = false
     private var starting = false
+    private var profilePending = false
+    private var registrationPending = false
+    private var attemptId = 0
 
-    /** Last report the host actually accepted; used to skip duplicates. */
+    private var profileTimeout: Runnable? = null
+    private var registrationTimeout: Runnable? = null
     private var lastReport: ByteArray? = null
-
-    /** Most recent state we were asked to send; answers GET_REPORT and drives retries. */
-    private var latestReport: ByteArray = GamepadReport.encode(GamepadState())
-
-    private val handler = Handler(Looper.getMainLooper())
+    private var latestReport = GamepadReport.encode(GamepadState())
     private var retryScheduled = false
     private var retries = 0
     private var reportFailureShown = false
 
-    @SuppressLint("MissingPermission")
-    private val callback = object : BluetoothHidDevice.Callback() {
-        override fun onAppStatusChanged(pluggedDevice: BluetoothDevice?, registered: Boolean) {
-            this@HidGamepad.registered = registered
-            lastReport = null
-            if (!registered) {
-                host = null
+    fun start() {
+        if (starting) return
+        if (registered && hidDevice != null) return
+        if (hidDevice != null) closeProxy(unregister = false)
+
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) {
+            listener.onStatus("Bluetooth gamepad mode requires Android 9 or newer")
+            return
+        }
+        val bt = adapter
+        if (bt == null) {
+            listener.onStatus("This phone does not expose a Bluetooth adapter")
+            return
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+            context.checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) != PackageManager.PERMISSION_GRANTED
+        ) {
+            listener.onStatus("Allow Nearby devices / Bluetooth permission, then tap Pair / Retry")
+            return
+        }
+        val enabled = try {
+            bt.isEnabled
+        } catch (e: SecurityException) {
+            Log.e(TAG, "Bluetooth state check denied", e)
+            listener.onStatus("Android denied Bluetooth access — grant Nearby devices permission")
+            return
+        }
+        if (!enabled) {
+            listener.onStatus("Bluetooth is off — turn it on, then tap Pair / Retry")
+            return
+        }
+
+        val attempt = ++attemptId
+        starting = true
+        profilePending = true
+        registrationPending = false
+        listener.onStatus("Requesting Android Bluetooth HID profile…")
+        Log.i(TAG, "attempt " + attempt + ": getProfileProxy(HID_DEVICE)")
+
+        val serviceListener = object : BluetoothProfile.ServiceListener {
+            override fun onServiceConnected(profile: Int, proxy: BluetoothProfile) {
+                if (attempt != attemptId) {
+                    try { bt.closeProfileProxy(profile, proxy) } catch (_: Exception) {}
+                    return
+                }
+                cancelProfileTimeout()
+                profilePending = false
+
+                if (profile != BluetoothProfile.HID_DEVICE || proxy !is BluetoothHidDevice) {
+                    Log.e(TAG, "Unexpected Bluetooth profile callback: profile=" + profile +
+                        ", class=" + proxy.javaClass.name)
+                    try { bt.closeProfileProxy(profile, proxy) } catch (_: Exception) {}
+                    failAttempt(attempt, "Android returned an unexpected Bluetooth profile. HID Device mode is unavailable.")
+                    return
+                }
+
+                hidDevice = proxy
+                Log.i(TAG, "HID_DEVICE proxy acquired")
+                listener.onStatus("Android HID profile is available — registering gamepad…")
+                register(proxy, attempt)
+            }
+
+            override fun onServiceDisconnected(profile: Int) {
+                if (profile != BluetoothProfile.HID_DEVICE || attempt != attemptId) return
+                Log.w(TAG, "HID_DEVICE profile disconnected")
+                attemptId++
+                cancelStartupTimeouts()
+                starting = false
+                profilePending = false
+                registrationPending = false
+                registered = false
                 connected = false
-                listener.onStatus("HID registration lost — reopen PocketPad")
-                return
+                host = null
+                hidDevice = null
+                lastReport = null
+                handler.removeCallbacksAndMessages(null)
+                retryScheduled = false
+                listener.onStatus("Android Bluetooth HID service disconnected — toggle Bluetooth and retry")
             }
-            host = pluggedDevice
+        }
+
+        val accepted = try {
+            bt.getProfileProxy(context, serviceListener, BluetoothProfile.HID_DEVICE)
+        } catch (e: SecurityException) {
+            Log.e(TAG, "getProfileProxy permission failure", e)
+            failAttempt(attempt, "Android blocked access to the HID profile. Grant Nearby devices permission.")
+            return
+        } catch (e: RuntimeException) {
+            Log.e(TAG, "getProfileProxy failed", e)
+            failAttempt(attempt, "Could not request Android's Bluetooth HID profile")
+            return
+        }
+
+        Log.i(TAG, "getProfileProxy returned " + accepted)
+        if (!accepted) {
+            failAttempt(attempt, "Android Bluetooth refused the HID Device profile request. This phone may not support controller mode.")
+            return
+        }
+
+        val timeout = Runnable {
+            if (attempt == attemptId && starting && profilePending && hidDevice == null) {
+                Log.e(TAG, "Timed out waiting for HID_DEVICE proxy")
+                failAttempt(attempt, "No Android HID Device profile response. This phone's Bluetooth firmware may not support acting as a gamepad.")
+            }
+        }
+        profileTimeout = timeout
+        handler.postDelayed(timeout, PROFILE_TIMEOUT_MS)
+    }
+
+    private fun register(device: BluetoothHidDevice, attempt: Int) {
+        if (attempt != attemptId) return
+        val sdp = BluetoothHidDeviceAppSdpSettings(
+            "PocketPad Controller",
+            "Android wireless gamepad",
+            "PocketPad",
+            BluetoothHidDevice.SUBCLASS2_GAMEPAD,
+            HidDescriptor.GAMEPAD
+        )
+
+        registrationPending = true
+        listener.onStatus("HID profile connected — asking Android to register the controller…")
+        Log.i(TAG, "Calling registerApp; descriptor length=" + HidDescriptor.GAMEPAD.size)
+
+        val accepted = try {
+            device.registerApp(sdp, null, null, executor, createCallback(attempt))
+        } catch (e: SecurityException) {
+            Log.e(TAG, "registerApp permission failure", e)
+            false
+        } catch (e: IllegalArgumentException) {
+            Log.e(TAG, "registerApp argument/descriptor failure", e)
+            false
+        } catch (e: RuntimeException) {
+            Log.e(TAG, "registerApp runtime failure", e)
+            false
+        }
+
+        Log.i(TAG, "registerApp returned " + accepted)
+        if (!accepted) {
+            registrationPending = false
+            failAttempt(attempt, "Android rejected controller registration. Close other HID/gamepad apps and retry.")
+            return
+        }
+
+        listener.onStatus("Android accepted the request — waiting for registration confirmation…")
+        val timeout = Runnable {
+            if (attempt == attemptId && registrationPending) {
+                Log.e(TAG, "Timed out waiting for onAppStatusChanged(registered=true)")
+                failAttempt(attempt, "Android did not confirm gamepad registration. Restart Bluetooth and retry; this may be a phone firmware limitation.")
+            }
+        }
+        registrationTimeout = timeout
+        handler.postDelayed(timeout, REGISTRATION_TIMEOUT_MS)
+    }
+
+    private fun createCallback(attempt: Int) = object : BluetoothHidDevice.Callback() {
+        override fun onAppStatusChanged(pluggedDevice: BluetoothDevice?, isRegistered: Boolean) {
+            if (attempt != attemptId) return
+            cancelRegistrationTimeout()
+            registrationPending = false
+            starting = false
+            val wasRegistered = registered
+            registered = isRegistered
             connected = false
-            if (pluggedDevice == null) {
-                listener.onStatus("Ready — tap Pair, then pair with this phone on your PC")
+            host = pluggedDevice
+            lastReport = null
+            Log.i(TAG, "onAppStatusChanged registered=" + isRegistered +
+                ", hostPresent=" + (pluggedDevice != null))
+
+            if (!isRegistered) {
+                host = null
+                listener.onStatus(
+                    if (wasRegistered) "Android removed HID registration — keep PocketPad open and retry"
+                    else "Android did not register the gamepad. Close other HID apps and retry."
+                )
                 return
             }
-            // A bonded host is not necessarily a live connection, so check, and dial it if not.
+
+            if (pluggedDevice == null) {
+                listener.onStatus("Controller ready — tap Pair, then select PocketPad Controller on Windows")
+                return
+            }
+
             val state = try {
                 hidDevice?.getConnectionState(pluggedDevice) ?: BluetoothProfile.STATE_DISCONNECTED
             } catch (e: SecurityException) {
+                Log.w(TAG, "getConnectionState denied", e)
                 BluetoothProfile.STATE_DISCONNECTED
             }
             if (state == BluetoothProfile.STATE_CONNECTED) {
                 markConnected(pluggedDevice)
             } else {
-                listener.onStatus("Paired with ${safeName(pluggedDevice)} — connecting…")
-                try {
-                    hidDevice?.connect(pluggedDevice)
-                } catch (e: SecurityException) {
-                    Log.w(TAG, "connect denied", e)
+                listener.onStatus("Controller registered — connecting to " + safeName(pluggedDevice) + "…")
+                val connectAccepted = try {
+                    hidDevice?.connect(pluggedDevice) == true
+                } catch (e: Exception) {
+                    Log.e(TAG, "connect failed", e)
+                    false
+                }
+                Log.i(TAG, "connect returned " + connectAccepted)
+                if (!connectAccepted) {
+                    listener.onStatus("Controller registered, but Windows connection request failed — remove old pairing and pair again")
                 }
             }
         }
 
         override fun onConnectionStateChanged(device: BluetoothDevice?, state: Int) {
+            if (attempt != attemptId) return
+            Log.i(TAG, "onConnectionStateChanged state=" + state)
             when (state) {
-                BluetoothProfile.STATE_CONNECTED -> markConnected(device)
+                BluetoothProfile.STATE_CONNECTED -> if (registered) markConnected(device)
                 BluetoothProfile.STATE_DISCONNECTED -> {
                     if (device == null || device == host) {
                         host = null
                         connected = false
                         lastReport = null
-                        listener.onStatus("Disconnected — tap Pair to reconnect")
+                        listener.onStatus("Controller ready, but PC is disconnected — tap Pair to reconnect")
                     }
                 }
             }
         }
 
         override fun onGetReport(device: BluetoothDevice?, type: Byte, id: Byte, bufferSize: Int) {
+            if (attempt != attemptId) return
             val hid = hidDevice ?: return
             val requestedId = id.toInt() and 0xFF
             try {
                 if (type == BluetoothHidDevice.REPORT_TYPE_INPUT &&
                     (requestedId == 0 || requestedId == GamepadReport.REPORT_ID)
                 ) {
-                    hid.replyReport(
-                        device,
-                        type,
-                        GamepadReport.REPORT_ID.toByte(),
-                        latestReport.copyOf()
-                    )
+                    hid.replyReport(device, type, GamepadReport.REPORT_ID.toByte(), latestReport.copyOf())
                 } else {
                     hid.reportError(device, BluetoothHidDevice.ERROR_RSP_UNSUPPORTED_REQ)
                 }
@@ -120,7 +285,7 @@ class HidGamepad(
         }
 
         override fun onSetReport(device: BluetoothDevice?, type: Byte, id: Byte, data: ByteArray?) {
-            // PocketPad has no output reports (rumble/LEDs); tell the host instead of leaving it hanging.
+            if (attempt != attemptId) return
             try {
                 hidDevice?.reportError(device, BluetoothHidDevice.ERROR_RSP_UNSUPPORTED_REQ)
             } catch (e: SecurityException) {
@@ -129,11 +294,12 @@ class HidGamepad(
         }
 
         override fun onVirtualCableUnplug(device: BluetoothDevice?) {
+            if (attempt != attemptId) return
             if (device == null || device == host) {
                 host = null
                 connected = false
                 lastReport = null
-                listener.onStatus("PC removed this controller — pair again")
+                listener.onStatus("Windows removed this controller — remove its pairing and pair again")
             }
         }
     }
@@ -144,82 +310,56 @@ class HidGamepad(
         lastReport = null
         retries = 0
         reportFailureShown = false
-        listener.onStatus("Connected to ${host?.let { safeName(it) } ?: "PC"}")
-        // Tell the host the current (neutral) state right away.
+        listener.onStatus("Connected to " + (host?.let { safeName(it) } ?: "PC"))
         if (!trySend(latestReport)) scheduleRetry() else lastReport = latestReport.copyOf()
     }
 
-    fun start() {
-        if (starting || hidDevice != null) return
+    private fun failAttempt(attempt: Int, message: String) {
+        if (attempt != attemptId) return
+        Log.e(TAG, "HID startup failed: " + message)
+        attemptId++ // Reject late callbacks from this attempt.
+        cancelStartupTimeouts()
+        starting = false
+        profilePending = false
+        registrationPending = false
+        registered = false
+        connected = false
+        host = null
+        lastReport = null
+        closeProxy(unregister = true)
+        listener.onStatus(message)
+    }
 
-        val adapter = adapter
-        if (adapter == null) {
-            listener.onStatus("This phone has no Bluetooth adapter")
-            return
+    private fun closeProxy(unregister: Boolean) {
+        val proxy = hidDevice
+        hidDevice = null
+        if (proxy == null) return
+        if (unregister) {
+            try { proxy.unregisterApp() } catch (e: Exception) {
+                Log.w(TAG, "unregisterApp cleanup failed", e)
+            }
         }
-        if (!adapter.isEnabled) {
-            listener.onStatus("Bluetooth is off — turn it on")
-            return
-        }
-
-        starting = true
-        listener.onStatus("Registering controller…")
-        val requested = adapter.getProfileProxy(
-            context,
-            object : BluetoothProfile.ServiceListener {
-                override fun onServiceConnected(profile: Int, proxy: BluetoothProfile) {
-                    if (profile != BluetoothProfile.HID_DEVICE || proxy !is BluetoothHidDevice) {
-                        starting = false
-                        adapter.closeProfileProxy(profile, proxy)
-                        return
-                    }
-                    hidDevice = proxy
-                    starting = false
-                    register(proxy)
-                }
-
-                override fun onServiceDisconnected(profile: Int) {
-                    if (profile == BluetoothProfile.HID_DEVICE) {
-                        hidDevice?.let { adapter.closeProfileProxy(BluetoothProfile.HID_DEVICE, it) }
-                        hidDevice = null
-                        starting = false
-                        registered = false
-                        connected = false
-                        host = null
-                        lastReport = null
-                        handler.removeCallbacksAndMessages(null)
-                        retryScheduled = false
-                        listener.onStatus("Bluetooth HID service disconnected")
-                    }
-                }
-            },
-            BluetoothProfile.HID_DEVICE
-        )
-        if (!requested) {
-            starting = false
-            listener.onStatus("Could not open the Bluetooth HID service")
+        try { adapter?.closeProfileProxy(BluetoothProfile.HID_DEVICE, proxy) } catch (e: Exception) {
+            Log.w(TAG, "closeProfileProxy failed", e)
         }
     }
 
-    private fun register(device: BluetoothHidDevice) {
-        val sdp = BluetoothHidDeviceAppSdpSettings(
-            "PocketPad HID Fix",
-            "PocketPad gamepad with Windows-standard axis mapping",
-            "PocketPad",
-            BluetoothHidDevice.SUBCLASS2_GAMEPAD,
-            HidDescriptor.GAMEPAD
-        )
-        val ok = try {
-            device.registerApp(sdp, null, null, executor, callback)
-        } catch (e: SecurityException) {
-            Log.e(TAG, "registerApp denied", e)
-            false
-        }
-        if (!ok) {
-            starting = false
-            listener.onStatus("Bluetooth HID registration failed")
-        }
+    private fun cancelProfileTimeout() {
+        profileTimeout?.let(handler::removeCallbacks)
+        profileTimeout = null
     }
+
+    private fun cancelRegistrationTimeout() {
+        registrationTimeout?.let(handler::removeCallbacks)
+        registrationTimeout = null
+    }
+
+    private fun cancelStartupTimeouts() {
+        cancelProfileTimeout()
+        cancelRegistrationTimeout()
+    }
+
+    fun isRegistered(): Boolean = registered && hidDevice != null
 
     fun send(state: GamepadState) {
         val report = GamepadReport.encode(state)
@@ -232,8 +372,6 @@ class HidGamepad(
             retries = 0
             reportFailureShown = false
         } else {
-            // Do NOT remember it as sent: a dropped "button released" report would
-            // otherwise leave the key stuck down on the PC until the next touch.
             lastReport = null
             scheduleRetry()
         }
@@ -244,12 +382,14 @@ class HidGamepad(
         val device = host ?: return false
         val hid = hidDevice ?: return false
         return try {
-            hid.sendReport(device, GamepadReport.REPORT_ID, report)
+            val accepted = hid.sendReport(device, GamepadReport.REPORT_ID, report)
+            if (!accepted) Log.w(TAG, "sendReport returned false")
+            accepted
         } catch (e: SecurityException) {
-            Log.w(TAG, "sendReport denied", e)
+            Log.e(TAG, "sendReport permission failure", e)
             false
         } catch (e: IllegalStateException) {
-            Log.w(TAG, "sendReport failed", e)
+            Log.e(TAG, "sendReport failed", e)
             false
         }
     }
@@ -259,10 +399,8 @@ class HidGamepad(
         if (retries >= MAX_RETRIES) {
             if (!reportFailureShown) {
                 reportFailureShown = true
-                listener.onStatus(
-                    "PC linked, but Bluetooth HID reports are failing — check HID Device profile support"
-                )
-                Log.e(TAG, "sendReport failed after $MAX_RETRIES retries")
+                listener.onStatus("PC connected, but Android is rejecting gamepad reports — check Bluetooth HID support")
+                Log.e(TAG, "sendReport failed after " + MAX_RETRIES + " retries")
             }
             return
         }
@@ -284,21 +422,18 @@ class HidGamepad(
     }
 
     fun stop() {
+        attemptId++
+        cancelStartupTimeouts()
         handler.removeCallbacksAndMessages(null)
         retryScheduled = false
-        val hid = hidDevice ?: return
-        try {
-            hid.unregisterApp()
-        } catch (e: SecurityException) {
-            Log.w(TAG, "unregisterApp denied", e)
-        }
-        adapter?.closeProfileProxy(BluetoothProfile.HID_DEVICE, hid)
-        hidDevice = null
-        host = null
+        starting = false
+        profilePending = false
+        registrationPending = false
         registered = false
         connected = false
-        starting = false
+        host = null
         lastReport = null
+        closeProxy(unregister = true)
     }
 
     @SuppressLint("MissingPermission")
@@ -310,8 +445,10 @@ class HidGamepad(
 
     private companion object {
         const val TAG = "HidGamepad"
+        const val PROFILE_TIMEOUT_MS = 12_000L
+        const val REGISTRATION_TIMEOUT_MS = 12_000L
         const val MAX_RETRIES = 5
-        const val RETRY_DELAY_MS = 15L
+        const val RETRY_DELAY_MS = 25L
         val EMPTY = ByteArray(0)
     }
 }

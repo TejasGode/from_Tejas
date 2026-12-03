@@ -188,6 +188,16 @@ class MainActivity : Activity() {
             return
         }
         ensureService()
+        val controller = ControllerHub.gamepad
+        if (controller == null) {
+            statusText.text = "Starting controller service — retry Pair when the status updates"
+            return
+        }
+        if (!controller.isRegistered()) {
+            controller.start()
+            statusText.text = ControllerHub.lastStatus
+            return
+        }
         val intent = Intent(BluetoothAdapter.ACTION_REQUEST_DISCOVERABLE).apply {
             putExtra(BluetoothAdapter.EXTRA_DISCOVERABLE_DURATION, DISCOVERABLE_SECONDS)
         }
@@ -246,7 +256,11 @@ class MainActivity : Activity() {
     private fun showStatus(message: String) {
         statusText.text = message
         statusText.setTextColor(
-            if (message.startsWith("Connected")) 0xFF7CE38B.toInt() else 0xFFE8F0F8.toInt()
+            if (message.startsWith("Connected") || message.startsWith("Controller ready")) {
+                0xFF7CE38B.toInt()
+            } else {
+                0xFFE8F0F8.toInt()
+            }
         )
     }
 
