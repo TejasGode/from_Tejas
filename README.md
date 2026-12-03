@@ -25,7 +25,7 @@ Android firmware.
 1. Uninstall older PocketPad test builds and remove the old **PocketPad Controller**
    or phone pairing from Windows Bluetooth settings. This build uses BLE HOGP instead
    of the previous Classic Bluetooth HID profile.
-2. Install the v6 APK and open PocketPad. Grant Nearby devices permission.
+2. Install the latest v8 APK and open PocketPad. Grant Nearby devices permission.
 3. The status should say **PocketPad BLE Gamepad is discoverable**.
 4. On Windows, open **Settings → Bluetooth & devices → Add device → Bluetooth**.
 5. Select **PocketPad BLE Gamepad**. Accept the pairing prompt on the phone/PC if shown.
@@ -49,8 +49,7 @@ dialog.
 | Guide/PS | Guide / PS |
 | Xbox / PS button (top bar) | Switch skin |
 
-The BLE HID Report Map contains 16 buttons, a hat switch, four 8-bit stick axes and one
-16-bit combined LT/RT Z axis. The report is sent through the HOGP Input Report
+The BLE HID Report Map follows Microsoft's documented default gamepad usage order: 16 buttons, a hat switch, X/Y for the left stick, Rx/Ry for the right stick, and one 16-bit combined LT/RT Z axis. Touch-to-axis, D-pad, trigger, report-layout and notification-queue logic are covered by JVM unit tests. The report is sent through the HOGP Input Report
 characteristic after Windows enables its notification descriptor.
 
 ## Build
@@ -69,7 +68,7 @@ gradle assembleDebug
 
 ### GitHub Actions
 
-The PocketPad BLE HOGP branch runs descriptor/report unit tests and builds the APK.
+The PocketPad BLE HOGP validation branch runs touch-mapping, report-encoding, HID-descriptor and BLE notification-queue unit tests before assembling the APK.
 
 ## Compatibility notes
 
@@ -105,8 +104,9 @@ app/src/main/java/com/pocketpad/app/
   ControllerHub.kt         Service <-> UI bridge
   hid/BleHidDescriptor.kt  BLE HID Report Map
   hid/BleHidPeripheral.kt  HOGP GATT server, bonding, advertising, reports
-  hid/GamepadReport.kt    Gamepad-state encoder
-  input/                   Pure gamepad state + button map
+  hid/GamepadReport.kt     Gamepad-state encoder
+  hid/HidReportNotificationQueue.kt  Peer-aware BLE notification queue
+  input/                  Pure state, buttons + touch-to-axis mapper
   service/HidService.kt    Foreground BLE peripheral service
   ui/                      Multitouch pad view + skins
 app/src/test/              JVM report/descriptor tests
