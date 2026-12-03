@@ -65,10 +65,7 @@ class BleHidPeripheral(
     @Volatile
     private var latestReport: ByteArray = GamepadReport.encode(GamepadState())
 
-    // These fields are owned exclusively by the main-thread handler. GATT callbacks
-    // post state changes to the handler instead of mutating the queue concurrently.
-    private var inFlightReport: ByteArray? = null
-    private var lastNotifiedReport: ByteArray? = null
+    private val notificationQueue = HidReportNotificationQueue()
     private var successfulNotificationCount = 0L
 
     val isAdvertising: Boolean
@@ -412,8 +409,7 @@ class BleHidPeripheral(
                     inputNotificationsEnabled.remove(address)
                     batteryNotificationsEnabled.remove(address)
                     handler.post {
-                        inFlightReport = null
-                        lastNotifiedReport = null
+                        notificationQueue.reset()
                         sendNextReport()
                     }
                     postStatus("Windows BLE connection ended (GATT status $status). PocketPad remains available for pairing.")
@@ -425,8 +421,7 @@ class BleHidPeripheral(
                 BluetoothProfile.STATE_CONNECTED -> {
                     connectedDevices[address] = device
                     handler.post {
-                        inFlightReport = null
-                        lastNotifiedReport = null
+                        notificationQueue.reset()
                         sendNextReport()
                     }
                     postStatus("Windows opened the BLE HID link — securing and configuring the controller…")
@@ -437,8 +432,7 @@ class BleHidPeripheral(
                     inputNotificationsEnabled.remove(address)
                     batteryNotificationsEnabled.remove(address)
                     handler.post {
-                        inFlightReport = null
-                        lastNotifiedReport = null
+                        notificationQueue.reset()
                         sendNextReport()
                     }
                     postStatus("Windows disconnected. PocketPad BLE Gamepad is available for reconnection.")
@@ -551,8 +545,7 @@ class BleHidPeripheral(
                             else inputNotificationsEnabled.remove(address)
                             handler.post {
                                 // Reset the queue when Windows changes its subscription.
-                                inFlightReport = null
-                                lastNotifiedReport = null
+                                notificationQueue.reset()
                                 sendNextReport()
                             }
                             if (enabled) {
@@ -574,13 +567,14 @@ class BleHidPeripheral(
         }
 
         override fun onNotificationSent(device: BluetoothDevice, status: Int) {
-            // Android invokes this on a Bluetooth callback thread. Serialize completion
-            // with report submission so a fast callback cannot race the send queue.
+            // Serialize completion through the same peer-aware queue used for submissions.
             handler.post {
-                val sent = inFlightReport
-                inFlightReport = null
-                if (status == BluetoothGatt.GATT_SUCCESS) {
-                    lastNotifiedReport = sent?.copyOf()
+                val peer = safeAddress(device)
+                val sent = notificationQueue.complete(
+                    peer,
+                    status == BluetoothGatt.GATT_SUCCESS
+                )
+                if (status == BluetoothGatt.GATT_SUCCESS && sent != null) {
                     successfulNotificationCount++
                     if (successfulNotificationCount == 1L ||
                         successfulNotificationCount % 120L == 0L
@@ -588,11 +582,13 @@ class BleHidPeripheral(
                         Log.i(
                             TAG,
                             "HID input notifications delivered=" + successfulNotificationCount +
-                                " lastReport=" + (sent?.joinToString("") { "%02X".format(it) } ?: "none")
+                                " lastReport=" + sent.joinToString("") { "%02X".format(it) }
                         )
                     }
+                } else if (status != BluetoothGatt.GATT_SUCCESS) {
+                    Log.w(TAG, "BLE HID notification failed: peer=$peer status=$status")
                 } else {
-                    Log.w(TAG, "BLE HID notification failed: status=$status")
+                    Log.w(TAG, "Ignoring stale notification callback from peer=$peer")
                 }
                 handler.postDelayed({ sendNextReport() }, REPORT_PACING_MS)
             }
@@ -645,23 +641,22 @@ class BleHidPeripheral(
     }
 
     private fun sendNextReport() {
-        // Keep the complete send queue on one thread.
+        // Keep report selection and submission serialized on the handler thread.
         if (Looper.myLooper() != handler.looper) {
             handler.post { sendNextReport() }
             return
         }
-        if (!started || inFlightReport != null) return
+        if (!started) return
         val device = connectedDevices.entries
             .firstOrNull { inputNotificationsEnabled.contains(it.key) }
             ?.value ?: return
-        val report = latestReport.copyOf()
-        if (lastNotifiedReport?.contentEquals(report) == true) return
         val server = gattServer ?: return
         val characteristic = inputReportCharacteristic ?: return
+        val peer = safeAddress(device)
 
-        // Reserve the slot before calling Android: the Bluetooth callback can arrive
-        // immediately on another thread, before notifyCharacteristicChanged returns.
-        inFlightReport = report
+        // reserve() marks the report in-flight before calling Android, so a fast
+        // onNotificationSent callback cannot race an unreserved report.
+        val report = notificationQueue.reserve(latestReport, peer) ?: return
         val accepted = try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 server.notifyCharacteristicChanged(device, characteristic, false, report) ==
@@ -681,8 +676,8 @@ class BleHidPeripheral(
         }
 
         if (!accepted) {
-            // Rejected submissions do not generate a completion callback.
-            inFlightReport = null
+            // Rejected submissions have no onNotificationSent completion callback.
+            notificationQueue.reject(peer, report)
             handler.postDelayed({ sendNextReport() }, FAILED_REPORT_RETRY_MS)
         } else {
             Log.v(TAG, "Submitted HID input report " +
@@ -748,8 +743,7 @@ class BleHidPeripheral(
         inputNotificationsEnabled.clear()
         batteryNotificationsEnabled.clear()
         bondRequests.clear()
-        inFlightReport = null
-        lastNotifiedReport = null
+        notificationQueue.reset()
         successfulNotificationCount = 0L
         started = false
         restoreAdapterName()
