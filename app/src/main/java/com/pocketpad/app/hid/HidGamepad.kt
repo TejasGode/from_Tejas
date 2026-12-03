@@ -47,6 +47,7 @@ class HidGamepad(
     private val handler = Handler(Looper.getMainLooper())
     private var retryScheduled = false
     private var retries = 0
+    private var reportFailureShown = false
 
     @SuppressLint("MissingPermission")
     private val callback = object : BluetoothHidDevice.Callback() {
@@ -142,6 +143,7 @@ class HidGamepad(
         connected = true
         lastReport = null
         retries = 0
+        reportFailureShown = false
         listener.onStatus("Connected to ${host?.let { safeName(it) } ?: "PC"}")
         // Tell the host the current (neutral) state right away.
         if (!trySend(latestReport)) scheduleRetry() else lastReport = latestReport.copyOf()
@@ -228,11 +230,11 @@ class HidGamepad(
         if (trySend(report)) {
             lastReport = report.copyOf()
             retries = 0
+            reportFailureShown = false
         } else {
             // Do NOT remember it as sent: a dropped "button released" report would
             // otherwise leave the key stuck down on the PC until the next touch.
             lastReport = null
-            retries = 0
             scheduleRetry()
         }
     }
@@ -253,7 +255,17 @@ class HidGamepad(
     }
 
     private fun scheduleRetry() {
-        if (retryScheduled || retries >= MAX_RETRIES) return
+        if (retryScheduled) return
+        if (retries >= MAX_RETRIES) {
+            if (!reportFailureShown) {
+                reportFailureShown = true
+                listener.onStatus(
+                    "PC linked, but Bluetooth HID reports are failing — check HID Device profile support"
+                )
+                Log.e(TAG, "sendReport failed after $MAX_RETRIES retries")
+            }
+            return
+        }
         retryScheduled = true
         retries++
         handler.postDelayed({
@@ -264,6 +276,7 @@ class HidGamepad(
             if (trySend(report)) {
                 lastReport = report.copyOf()
                 retries = 0
+                reportFailureShown = false
             } else {
                 scheduleRetry()
             }

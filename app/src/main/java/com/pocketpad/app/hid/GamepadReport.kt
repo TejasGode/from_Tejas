@@ -23,9 +23,9 @@ object GamepadReport {
         out[1] = high.toByte()
         out[2] = (state.hat and 0x0F).toByte()
         writeWord(out, 3, stickAxis(state.leftX))
-        writeWord(out, 5, stickAxis(state.leftY))
+        writeWord(out, 5, stickAxis(255 - state.leftY))
         writeWord(out, 7, stickAxis(state.rightX))
-        writeWord(out, 9, stickAxis(state.rightY))
+        writeWord(out, 9, stickAxis(255 - state.rightY))
         writeWord(out, 11, combinedTriggerAxis(state.leftTrigger, state.rightTrigger))
         return out
     }

@@ -29,9 +29,9 @@ class GamepadReportTest {
         state.rightY = 192
         val report = GamepadReport.encode(state)
         assertEquals(0xFFFF, word(report, 3))
-        assertEquals(0x0000, word(report, 5))
+        assertEquals(0xFFFF, word(report, 5))
         assertEquals(64 * 0x8000 / 128, word(report, 7))
-        assertEquals(0x8000 + 64 * 0x7FFF / 127, word(report, 9))
+        assertEquals(63 * 0x8000 / 128, word(report, 9))
     }
 
     @Test
@@ -76,7 +76,7 @@ class GamepadReportTest {
         state.rightTrigger = -30
         val report = GamepadReport.encode(state)
         assertEquals(0x0000, word(report, 3))
-        assertEquals(0xFFFF, word(report, 5))
+        assertEquals(0x0000, word(report, 5))
         assertEquals(0xFFFF, word(report, 11))
     }
 
