@@ -1,12 +1,11 @@
 name: PocketPad HID Fix APK Package
 
 on:
-  push:
-    branches: [ pocketpad-hid-axis-fix ]
   workflow_dispatch:
 
 permissions:
   contents: read
+  actions: write
 
 jobs:
   apk:
@@ -31,6 +30,7 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
+          cache-read-only: false
       - name: Assemble debug APK
         run: gradle --no-daemon assembleDebug
       - uses: actions/upload-artifact@v4
