@@ -2,7 +2,9 @@ package com.pocketpad.app
 
 import android.Manifest
 import android.app.Activity
+import android.app.AlertDialog
 import android.bluetooth.BluetoothAdapter
+import android.bluetooth.BluetoothDevice
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
@@ -198,6 +200,32 @@ class MainActivity : Activity() {
             statusText.text = ControllerHub.lastStatus
             return
         }
+
+        // First try the Windows PC saved when the phone was paired. The HID profile must
+        // be connected from the phone side; a Bluetooth bond alone does not open the pad.
+        if (controller.reconnectLastDevice()) return
+
+        val paired = controller.pairedDevices()
+        if (paired.isNotEmpty()) {
+            val labels = paired.map { device ->
+                val name = try { device.name } catch (_: SecurityException) { null }
+                (name?.takeIf { it.isNotBlank() } ?: "Bluetooth device") +
+                    "  •  " + device.address.takeLast(5)
+            }.toTypedArray()
+            AlertDialog.Builder(this)
+                .setTitle("Connect to a paired PC")
+                .setItems(labels) { _, which ->
+                    controller.connectTo(paired[which])
+                }
+                .setPositiveButton("Pair a new PC") { _, _ -> makeDiscoverable() }
+                .setNegativeButton(android.R.string.cancel, null)
+                .show()
+            return
+        }
+        makeDiscoverable()
+    }
+
+    private fun makeDiscoverable() {
         val intent = Intent(BluetoothAdapter.ACTION_REQUEST_DISCOVERABLE).apply {
             putExtra(BluetoothAdapter.EXTRA_DISCOVERABLE_DURATION, DISCOVERABLE_SECONDS)
         }
