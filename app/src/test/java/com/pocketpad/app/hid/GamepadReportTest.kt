@@ -16,11 +16,13 @@ class GamepadReportTest {
     fun neutralReportHasExpectedLengthAndCenteredAxes() {
         val report = GamepadReport.encode(GamepadState())
 
-        assertEquals(13, report.size)
+        assertEquals(9, report.size)
         assertEquals(8, report[2].toInt() and 0x0F)
-        listOf(3, 5, 7, 9, 11).forEach {
-            assertEquals(0x8000, unsigned16(report, it))
-        }
+        assertEquals(128, report[3].toInt() and 0xFF)
+        assertEquals(128, report[4].toInt() and 0xFF)
+        assertEquals(128, report[5].toInt() and 0xFF)
+        assertEquals(128, report[6].toInt() and 0xFF)
+        assertEquals(0x8000, unsigned16(report, 7))
     }
 
     @Test
@@ -41,7 +43,7 @@ class GamepadReportTest {
     }
 
     @Test
-    fun stickAxesReachBothEndpointsAndNeutralCentre() {
+    fun stickAxesReachBothEndpointsAndNeutralCenter() {
         val state = GamepadState().apply {
             leftX = 0
             leftY = 0
@@ -50,56 +52,56 @@ class GamepadReportTest {
         }
 
         val extremes = GamepadReport.encode(state)
-        assertEquals(0, unsigned16(extremes, 3))
-        assertEquals(0xFFFF, unsigned16(extremes, 5))
-        assertEquals(0xFFFF, unsigned16(extremes, 7))
-        assertEquals(0, unsigned16(extremes, 9))
+        assertEquals(0, extremes[3].toInt() and 0xFF)
+        assertEquals(255, extremes[4].toInt() and 0xFF)
+        assertEquals(255, extremes[5].toInt() and 0xFF)
+        assertEquals(0, extremes[6].toInt() and 0xFF)
 
         state.leftX = 128
         state.leftY = 128
         state.rightX = 128
         state.rightY = 128
         val centered = GamepadReport.encode(state)
-        listOf(3, 5, 7, 9).forEach {
-            assertEquals(0x8000, unsigned16(centered, it))
+        listOf(3, 4, 5, 6).forEach {
+            assertEquals(128, centered[it].toInt() and 0xFF)
         }
     }
 
     @Test
-    fun triggersUseMicrosoftCenteredCombinedZAxis() {
+    fun triggersUseCenteredCombinedZAxis() {
         val state = GamepadState()
-        assertEquals(0x8000, unsigned16(GamepadReport.encode(state), 11))
+        assertEquals(0x8000, unsigned16(GamepadReport.encode(state), 7))
 
         state.leftTrigger = 64
         state.rightTrigger = 0
-        assertEquals(0xC000, unsigned16(GamepadReport.encode(state), 11))
+        assertEquals(0xC000, unsigned16(GamepadReport.encode(state), 7))
 
         state.leftTrigger = 0
         state.rightTrigger = 64
-        assertEquals(0x4000, unsigned16(GamepadReport.encode(state), 11))
+        assertEquals(0x4000, unsigned16(GamepadReport.encode(state), 7))
 
         state.leftTrigger = 255
         state.rightTrigger = 0
-        assertEquals(0xFFFF, unsigned16(GamepadReport.encode(state), 11))
+        assertEquals(0xFFFF, unsigned16(GamepadReport.encode(state), 7))
 
         state.leftTrigger = 0
         state.rightTrigger = 255
-        assertEquals(0, unsigned16(GamepadReport.encode(state), 11))
+        assertEquals(0, unsigned16(GamepadReport.encode(state), 7))
 
         state.leftTrigger = 255
         state.rightTrigger = 255
-        assertEquals(0x8000, unsigned16(GamepadReport.encode(state), 11))
+        assertEquals(0x8000, unsigned16(GamepadReport.encode(state), 7))
     }
 
     @Test
     fun tooSmallOutputBufferIsRejected() {
         assertThrows(IllegalArgumentException::class.java) {
-            GamepadReport.encode(GamepadState(), ByteArray(12))
+            GamepadReport.encode(GamepadState(), ByteArray(8))
         }
     }
 
     @Test
-    fun descriptorContainsCanonicalWindowsGamepadAxisOrder() {
+    fun descriptorContainsWindowsGamepadAxisUsages() {
         val descriptor = HidDescriptor.GAMEPAD.map { it.toInt() and 0xFF }
         val pairs = descriptor.windowed(2)
         assertTrue(descriptor.size > 80)
