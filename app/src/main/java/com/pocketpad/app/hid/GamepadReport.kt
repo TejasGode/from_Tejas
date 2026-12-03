@@ -2,10 +2,10 @@ package com.pocketpad.app.hid
 
 import com.pocketpad.app.input.GamepadState
 
-/** Encodes [GamepadState] into the 13-byte input report described by [HidDescriptor]. */
+/** Encodes [GamepadState] into the 17-byte input report described by [HidDescriptor]. */
 object GamepadReport {
     const val REPORT_ID = 1
-    const val LENGTH = 13
+    const val LENGTH = 17
 
     fun encode(state: GamepadState, out: ByteArray = ByteArray(LENGTH)): ByteArray {
         require(out.size >= LENGTH) { "Report buffer must be at least $LENGTH bytes" }
@@ -23,10 +23,12 @@ object GamepadReport {
         out[1] = high.toByte()
         out[2] = (state.hat and 0x0F).toByte()
         writeWord(out, 3, stickAxis(state.leftX))
-        writeWord(out, 5, stickAxis(256 - state.leftY))
+        writeWord(out, 5, invertedStickAxis(state.leftY))
         writeWord(out, 7, stickAxis(state.rightX))
-        writeWord(out, 9, stickAxis(256 - state.rightY))
+        writeWord(out, 9, invertedStickAxis(state.rightY))
         writeWord(out, 11, combinedTriggerAxis(state.leftTrigger, state.rightTrigger))
+        writeWord(out, 13, state.leftTrigger.coerceIn(0, 255) * 257)
+        writeWord(out, 15, state.rightTrigger.coerceIn(0, 255) * 257)
         return out
     }
 
@@ -43,13 +45,28 @@ object GamepadReport {
         }
     }
 
+    /** Invert screen Y without losing either 16-bit endpoint or the exact neutral centre. */
+    private fun invertedStickAxis(value: Int): Int {
+        val v = value.coerceIn(0, 255)
+        return when (v) {
+            0 -> 0xFFFF
+            255 -> 0
+            else -> stickAxis(256 - v)
+        }
+    }
+
     /**
-     * Windows maps LT minus RT to the centered 16-bit Z axis.
-     * The byte-valued trigger difference is shifted into the high byte per XUSB-to-HID mapping.
+     * Windows maps LT minus RT onto the signed Z axis: -32768..32767,
+     * represented as an unsigned 16-bit value centred on 0x8000.
      */
     private fun combinedTriggerAxis(left: Int, right: Int): Int {
         val difference = left.coerceIn(0, 255) - right.coerceIn(0, 255)
-        return (0x8000 + (difference shl 8)).coerceIn(0, 0xFFFF)
+        val signed = if (difference < 0) {
+            difference * 0x8000 / 255
+        } else {
+            difference * 0x7FFF / 255
+        }
+        return (0x8000 + signed).coerceIn(0, 0xFFFF)
     }
 
     private fun writeWord(out: ByteArray, offset: Int, value: Int) {
