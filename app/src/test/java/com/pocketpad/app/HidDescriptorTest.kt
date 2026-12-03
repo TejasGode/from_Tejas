@@ -6,7 +6,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** Checks byte layout and the Usage sequence, not just the total report size. */
+/** Checks report bit lengths, axis usages, word ranges and report ID. */
 class HidDescriptorTest {
     private data class Item(val type: Int, val tag: Int, val value: Int)
     private companion object {
@@ -38,10 +38,8 @@ class HidDescriptorTest {
         return items
     }
 
-    private data class InputField(
-        val bits: Int, val reportId: Int, val logicalMax: Int,
-        val physicalMin: Int, val physicalMax: Int
-    )
+    private data class InputField(val bits: Int, val reportId: Int, val logicalMax: Int,
+                                  val physicalMin: Int, val physicalMax: Int)
 
     private fun inputFields(): List<InputField> {
         val globals = mutableMapOf<Int, Int>()
@@ -79,52 +77,42 @@ class HidDescriptorTest {
     }
 
     @Test
-    fun inputFieldsAddUpToTheNineByteReport() {
+    fun descriptorInputsSumToThirteenBytes() {
         assertEquals(GamepadReport.LENGTH * 8, inputFields().sumOf { it.bits })
     }
 
     @Test
-    fun everyInputFieldUsesTheEncodersReportId() {
+    fun allInputsUseReportIdOne() {
         assertTrue(inputFields().all { it.reportId == GamepadReport.REPORT_ID })
     }
 
     @Test
-    fun windowsGamepadAxisUsageOrderIsCorrect() {
+    fun fourSticksAndTriggerAxesAreFive16BitWords() {
+        val axes = inputFields().filter { it.logicalMax == 65535 }
+        assertEquals(2, axes.size)
+        assertEquals(64, axes[0].bits)
+        assertEquals(16, axes[1].bits)
+        for (axis in axes) {
+            assertEquals(0, axis.physicalMin)
+            assertEquals(65535, axis.physicalMax)
+        }
+    }
+
+    @Test
+    fun windowsGamepadAxisUsagesAreXyRxRyThenZ() {
         val expected = intArrayOf(
             0x05, 0x01,
             0x09, 0x30, 0x09, 0x31, 0x09, 0x33, 0x09, 0x34,
-            0x15, 0x00, 0x25, 0xFF, 0x75, 0x08, 0x95, 0x04, 0x81, 0x02,
-            0x09, 0x32,
-            0x16, 0x00, 0x00, 0x26, 0xFF, 0xFF,
-            0x36, 0x00, 0x00, 0x46, 0xFF, 0xFF,
-            0x65, 0x00, 0x75, 0x10, 0x95, 0x01, 0x81, 0x02
+            0x15, 0x00, 0x00, 0x26, 0xFF, 0xFF,
+            0x35, 0x00, 0x00, 0x46, 0xFF, 0xFF,
+            0x75, 0x10, 0x95, 0x04, 0x81, 0x02,
+            0x09, 0x32, 0x75, 0x10, 0x95, 0x01, 0x81, 0x02
         )
         assertTrue(containsSequence(HidDescriptor.GAMEPAD, expected))
     }
 
     @Test
-    fun sticksAndCombinedTriggerAxisHaveExpectedWidthsAndRanges() {
-        val axes = inputFields().filter { it.logicalMax == 255 || it.logicalMax == 65535 }
-        assertEquals(2, axes.size)
-        assertEquals(32, axes[0].bits)
-        assertEquals(255, axes[0].logicalMax)
-        assertEquals(16, axes[1].bits)
-        assertEquals(65535, axes[1].logicalMax)
-        assertEquals(0, axes[1].physicalMin)
-        assertEquals(65535, axes[1].physicalMax)
-    }
-
-    @Test
-    fun hatPhysicalRangeDoesNotLeakOntoTheAxes() {
-        val axes = inputFields().filter { it.logicalMax == 255 || it.logicalMax == 65535 }
-        for (axis in axes) {
-            assertEquals(0, axis.physicalMin)
-            assertTrue(axis.physicalMax == 0 || axis.physicalMax == axis.logicalMax)
-        }
-    }
-
-    @Test
-    fun neutralHatValueIsOutsideTheLogicalRange() {
+    fun neutralHatValueIsOutsideItsLogicalRange() {
         val hat = inputFields().first { it.logicalMax == 7 && it.bits == 4 }
         assertTrue(com.pocketpad.app.input.GamepadState.HAT_NEUTRAL > hat.logicalMax)
     }

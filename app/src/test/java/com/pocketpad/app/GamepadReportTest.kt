@@ -7,84 +7,81 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class GamepadReportTest {
-    private fun zAxis(report: ByteArray): Int =
-        (report[7].toInt() and 0xFF) or ((report[8].toInt() and 0xFF) shl 8)
+    private fun word(report: ByteArray, offset: Int): Int =
+        (report[offset].toInt() and 0xFF) or ((report[offset + 1].toInt() and 0xFF) shl 8)
 
     @Test
-    fun neutralStateEncodesCenteredReport() {
+    fun neutralStateEncodesAllFiveAxesAtWordCenter() {
         val report = GamepadReport.encode(GamepadState())
-        assertEquals(9, report.size)
+        assertEquals(13, report.size)
         assertEquals(0, report[0].toInt() and 0xFF)
         assertEquals(0, report[1].toInt() and 0xFF)
         assertEquals(GamepadState.HAT_NEUTRAL, report[2].toInt() and 0x0F)
-        for (i in 3..6) assertEquals(128, report[i].toInt() and 0xFF)
-        assertEquals(0x8000, zAxis(report))
+        for (offset in listOf(3, 5, 7, 9, 11)) assertEquals(0x8000, word(report, offset))
     }
 
     @Test
-    fun buttonsAndSticksLandInTheCorrectBytes() {
+    fun stickAxesAre16BitLittleEndianAndInWindowsUsageOrder() {
         val state = GamepadState()
-        state.buttons[Buttons.A] = true
-        state.buttons[Buttons.GUIDE] = true
-        state.hat = 2
         state.leftX = 255
         state.leftY = 0
-        state.rightX = 0
-        state.rightY = 255
-        state.leftTrigger = 200
-        state.rightTrigger = 50
+        state.rightX = 64
+        state.rightY = 192
         val report = GamepadReport.encode(state)
-        assertEquals(1, report[0].toInt() and 0xFF)
-        assertEquals(4, report[1].toInt() and 0xFF)
-        assertEquals(2, report[2].toInt() and 0x0F)
-        assertEquals(255, report[3].toInt() and 0xFF)
-        assertEquals(0, report[4].toInt() and 0xFF)
-        assertEquals(0, report[5].toInt() and 0xFF)
-        assertEquals(255, report[6].toInt() and 0xFF)
-        assertEquals(0x8000 + (150 * 0x7FFF / 255), zAxis(report))
+        assertEquals(0xFFFF, word(report, 3))
+        assertEquals(0x0000, word(report, 5))
+        assertEquals(64 * 0x8000 / 128, word(report, 7))
+        assertEquals(0x8000 + 64 * 0x7FFF / 127, word(report, 9))
     }
 
     @Test
-    fun leftAndRightStickClicksUseStandardButtonsNineAndTen() {
+    fun triggerCombinationUsesCenteredWordZAxis() {
         val state = GamepadState()
-        state.buttons[Buttons.L3] = true
-        state.buttons[Buttons.R3] = true
-        val report = GamepadReport.encode(state)
-        assertEquals(0x03, report[1].toInt() and 0xFF)
-    }
-
-    @Test
-    fun triggerDirectionsUseTheCenteredCombinedZAxis() {
-        val state = GamepadState()
+        assertEquals(0x8000, word(GamepadReport.encode(state), 11))
+        state.leftTrigger = 64
+        state.rightTrigger = 0
+        assertEquals(0xC000, word(GamepadReport.encode(state), 11))
+        state.leftTrigger = 0
+        state.rightTrigger = 64
+        assertEquals(0x4000, word(GamepadReport.encode(state), 11))
         state.leftTrigger = 255
         state.rightTrigger = 0
-        assertEquals(0xFFFF, zAxis(GamepadReport.encode(state)))
+        assertEquals(0xFFFF, word(GamepadReport.encode(state), 11))
         state.leftTrigger = 0
         state.rightTrigger = 255
-        assertEquals(0x0000, zAxis(GamepadReport.encode(state)))
+        assertEquals(0x0000, word(GamepadReport.encode(state), 11))
         state.leftTrigger = 255
         state.rightTrigger = 255
-        assertEquals(0x8000, zAxis(GamepadReport.encode(state)))
-        state.leftTrigger = 112
-        state.rightTrigger = 112
-        assertEquals(0x8000, zAxis(GamepadReport.encode(state)))
+        assertEquals(0x8000, word(GamepadReport.encode(state), 11))
     }
 
     @Test
-    fun valuesAreClampedToTheirWireRanges() {
+    fun windowsStandardFaceAndStickClickButtonsUseExpectedBits() {
+        val state = GamepadState()
+        state.buttons[Buttons.A] = true
+        state.buttons[Buttons.L3] = true
+        state.buttons[Buttons.R3] = true
+        state.buttons[Buttons.GUIDE] = true
+        val report = GamepadReport.encode(state)
+        assertEquals(0x01, report[0].toInt() and 0xFF)
+        assertEquals(0x07, report[1].toInt() and 0xFF)
+    }
+
+    @Test
+    fun valuesAreClampedAndMapToAxisEndpoints() {
         val state = GamepadState()
         state.leftX = -40
-        state.rightX = 900
+        state.leftY = 900
         state.leftTrigger = 999
         state.rightTrigger = -30
         val report = GamepadReport.encode(state)
-        assertEquals(0, report[3].toInt() and 0xFF)
-        assertEquals(255, report[5].toInt() and 0xFF)
-        assertEquals(0xFFFF, zAxis(report))
+        assertEquals(0x0000, word(report, 3))
+        assertEquals(0xFFFF, word(report, 5))
+        assertEquals(0xFFFF, word(report, 11))
     }
 
     @Test
-    fun resetReturnsStateToNeutral() {
+    fun resetReturnsEveryControlToNeutral() {
         val state = GamepadState()
         state.buttons[Buttons.B] = true
         state.hat = 5
@@ -95,9 +92,6 @@ class GamepadReportTest {
         val report = GamepadReport.encode(state)
         assertEquals(0, report[0].toInt() and 0xFF)
         assertEquals(GamepadState.HAT_NEUTRAL, state.hat)
-        assertEquals(128, state.leftX)
-        assertEquals(128, state.rightY)
-        assertEquals(0, state.rightTrigger)
-        assertEquals(0x8000, zAxis(report))
+        for (offset in listOf(3, 5, 7, 9, 11)) assertEquals(0x8000, word(report, offset))
     }
 }
