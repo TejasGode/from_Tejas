@@ -6,12 +6,12 @@
     <string name="customize">Customize</string>
     <string name="done">Done</string>
     <string name="reset">Reset</string>
-    <string name="pair">Pair / Retry</string>
+    <string name="pair">Pair Windows PC</string>
     <string name="notification_channel">Controller</string>
     <string name="notification_title">PocketPad Controller</string>
-    <string name="notification_text">Bluetooth controller service ready</string>
-    <string name="status_starting">Starting Bluetooth controller…</string>
+    <string name="notification_text">Bluetooth LE HID gamepad service active</string>
+    <string name="status_starting">Starting Bluetooth LE gamepad…</string>
     <string name="status_permissions">Bluetooth permissions are required</string>
     <string name="status_discoverable_declined">Discoverable request declined — tap Pair and allow it</string>
-    <string name="status_pair_hint">Allow discoverability, then add PocketPad Controller from Windows Bluetooth settings. The phone connects after pairing.</string>
+    <string name="status_pair_hint">Add PocketPad BLE Gamepad from Windows Bluetooth settings.</string>
 </resources>
