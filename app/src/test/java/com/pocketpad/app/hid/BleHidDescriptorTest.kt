@@ -5,7 +5,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** Verifies the HOGP Report Map byte layout and advertised input-report size. */
+/** Checks both the HID parser structure and exact Windows gamepad usage layout. */
 class BleHidDescriptorTest {
     private data class Item(val type: Int, val tag: Int, val value: Int)
 
@@ -16,6 +16,7 @@ class BleHidDescriptorTest {
             val prefix = data[offset].toInt() and 0xFF
             val sizeCode = prefix and 0x03
             val size = if (sizeCode == 3) 4 else sizeCode
+            require(offset + size < data.size) { "Truncated HID short item at $offset" }
             var value = 0
             for (index in 0 until size) {
                 value = value or ((data[offset + 1 + index].toInt() and 0xFF) shl (8 * index))
@@ -27,55 +28,63 @@ class BleHidDescriptorTest {
     }
 
     @Test
-    fun reportMapUsesGamepadApplicationCollection() {
+    fun descriptorIsAGamepadApplicationCollection() {
         val bytes = BleHidDescriptor.reportMap().map { it.toInt() and 0xFF }
         assertTrue(bytes.windowed(4).any { it == listOf(0x05, 0x01, 0x09, 0x05) })
         assertEquals(0xC0, bytes.last())
     }
 
     @Test
-    fun reportMapOmitsReportIdAndUsesHogpReportReferenceZero() {
+    fun hogpReportReferenceIsIdZeroAndMapContainsNoReportIdItem() {
         val items = parse(BleHidDescriptor.reportMap())
         assertTrue(items.none { it.type == 1 && it.tag == 0x8 })
         assertEquals(0, BleHidDescriptor.REPORT_ID)
     }
 
     @Test
-    fun inputFieldsTotalNineBytes() {
+    fun descriptorDefinesSixteenButtonsAndNullNeutralHat() {
         val items = parse(BleHidDescriptor.reportMap())
-        val global = mutableMapOf<Int, Int>()
-        var totalInputBits = 0
-        for (item in items) {
-            if (item.type == 1) {
-                global[item.tag] = item.value
-            } else if (item.type == 0 && item.tag == 0x8) {
-                totalInputBits += (global[0x7] ?: error("Missing Report Size")) *
-                    (global[0x9] ?: error("Missing Report Count"))
-            }
-        }
-        assertEquals(BleHidDescriptor.REPORT_LENGTH * 8, totalInputBits)
+        assertTrue(items.any { it.type == 2 && it.value == 0x39 })
+        assertTrue(items.any { it.type == 1 && it.tag == 0x9 && it.value == 16 })
+        assertTrue(items.any { it.type == 0 && it.tag == 0x8 && it.value == 0x42 })
     }
 
     @Test
-    fun reportMapDeclaresSixteenButtonsHatFourStickAxesAndTwoTriggerAxes() {
-        val reportMap = BleHidDescriptor.reportMap()
-        val items = parse(reportMap)
-        assertTrue(items.any { it.type == 2 && it.tag == 1 && it.value == 1 }) // Button 1
-        assertTrue(items.any { it.type == 2 && it.tag == 2 && it.value == 16 }) // Button 16
-        assertTrue(items.any { it.type == 2 && it.value == 0x39 }) // Hat
-        val bytes = reportMap.map { it.toInt() and 0xFF }
-        listOf(0x30, 0x31, 0x33, 0x34, 0x32, 0x35).forEach { usage ->
+    fun axesMatchWindowsDefaultGamepadMappingExactly() {
+        val bytes = BleHidDescriptor.reportMap().map { it.toInt() and 0xFF }
+        val usages = listOf(0x30, 0x31, 0x33, 0x34, 0x32)
+        for (usage in usages) {
             assertTrue(bytes.windowed(2).any { it == listOf(0x09, usage) })
         }
-        assertTrue(items.any { it.type == 1 && it.tag == 0x9 && it.value == 16 })
-        assertTrue(items.any { it.type == 1 && it.tag == 0x9 && it.value == 6 })
+        assertFalse(bytes.windowed(2).any { it == listOf(0x09, 0x35) }) // no Rz trigger axis
+        assertTrue(bytes.windowed(6).any {
+            it == listOf(0x75, 0x08, 0x95, 0x04, 0x81, 0x02)
+        })
+        assertTrue(bytes.windowed(6).any {
+            it == listOf(0x75, 0x10, 0x95, 0x01, 0x81, 0x02)
+        })
     }
 
     @Test
-    fun descriptorIsReturnedAsAnIndependentCopy() {
+    fun inputFieldsOccupyExactlyNineBytes() {
+        val items = parse(BleHidDescriptor.reportMap())
+        val global = mutableMapOf<Int, Int>()
+        var inputBits = 0
+        for (item in items) {
+            if (item.type == 1) global[item.tag] = item.value
+            if (item.type == 0 && item.tag == 0x8) {
+                inputBits += (global[0x7] ?: error("Missing report size")) *
+                    (global[0x9] ?: error("Missing report count"))
+            }
+        }
+        assertEquals(BleHidDescriptor.REPORT_LENGTH * 8, inputBits)
+        assertEquals(GamepadReport.LENGTH, inputBits / 8)
+    }
+
+    @Test
+    fun reportMapIsReturnedAsAnIndependentCopy() {
         val first = BleHidDescriptor.reportMap()
         first[0] = 0
-        val second = BleHidDescriptor.reportMap()
-        assertFalse(second[0].toInt() == 0)
+        assertFalse(BleHidDescriptor.reportMap()[0].toInt() == 0)
     }
 }
