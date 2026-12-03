@@ -2,9 +2,6 @@ package com.pocketpad.app
 
 import android.Manifest
 import android.app.Activity
-import android.app.AlertDialog
-import android.bluetooth.BluetoothAdapter
-import android.bluetooth.BluetoothDevice
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
@@ -192,59 +189,15 @@ class MainActivity : Activity() {
         ensureService()
         val controller = ControllerHub.gamepad
         if (controller == null) {
-            statusText.text = "Starting controller service — retry Pair when the status updates"
-            return
-        }
-        if (!controller.isRegistered()) {
-            controller.start()
-            statusText.text = ControllerHub.lastStatus
+            statusText.text = "Starting the BLE controller service…"
             return
         }
 
-        // First try the Windows PC saved when the phone was paired. The HID profile must
-        // be connected from the phone side; a Bluetooth bond alone does not open the pad.
-        if (controller.reconnectLastDevice()) return
-
-        val paired = controller.pairedDevices()
-        if (paired.isNotEmpty()) {
-            val labels = paired.map { device ->
-                val name = try { device.name } catch (_: SecurityException) { null }
-                (name?.takeIf { it.isNotBlank() } ?: "Bluetooth device") +
-                    "  •  " + device.address.takeLast(5)
-            }.toTypedArray()
-            AlertDialog.Builder(this)
-                .setTitle("Connect to a paired PC")
-                .setItems(labels) { _, which ->
-                    controller.connectTo(paired[which])
-                }
-                .setPositiveButton("Pair a new PC") { _, _ -> makeDiscoverable() }
-                .setNegativeButton(android.R.string.cancel, null)
-                .show()
-            return
-        }
-        makeDiscoverable()
-    }
-
-    private fun makeDiscoverable() {
-        val intent = Intent(BluetoothAdapter.ACTION_REQUEST_DISCOVERABLE).apply {
-            putExtra(BluetoothAdapter.EXTRA_DISCOVERABLE_DURATION, DISCOVERABLE_SECONDS)
-        }
-        try {
-            startActivityForResult(intent, REQUEST_DISCOVERABLE)
-            statusText.setText(R.string.status_pair_hint)
-        } catch (e: Exception) {
-            Log.e(TAG, "Could not request discoverability", e)
-            Toast.makeText(this, "Could not make the phone discoverable", Toast.LENGTH_LONG)
-                .show()
-        }
-    }
-
-    @Deprecated("Plain Activity result API; this activity does not use AndroidX")
-    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
-        super.onActivityResult(requestCode, resultCode, data)
-        if (requestCode == REQUEST_DISCOVERABLE && resultCode == RESULT_CANCELED) {
-            statusText.setText(R.string.status_discoverable_declined)
-        }
+        // BLE HID peripherals advertise their GATT HID service. Windows initiates
+        // the secure connection and performs bonding from its Bluetooth settings.
+        controller.start()
+        statusText.text =
+            "PocketPad BLE Gamepad is being advertised. On Windows: Settings → Bluetooth & devices → Add device → Bluetooth → PocketPad BLE Gamepad."
     }
 
     private fun maybeRequestNotifications() {
@@ -284,7 +237,7 @@ class MainActivity : Activity() {
     private fun showStatus(message: String) {
         statusText.text = message
         statusText.setTextColor(
-            if (message.startsWith("Connected") || message.startsWith("Controller ready")) {
+            if (message.startsWith("Connected") || message.contains("BLE HID controller is ready")) {
                 0xFF7CE38B.toInt()
             } else {
                 0xFFE8F0F8.toInt()
@@ -307,9 +260,7 @@ class MainActivity : Activity() {
         const val TAG = "MainActivity"
         const val REQUEST_PERMISSIONS = 100
         const val REQUEST_NOTIFICATIONS = 101
-        const val REQUEST_DISCOVERABLE = 102
         const val SKIN_PS_PREF = "skin_playstation"
-        const val DISCOVERABLE_SECONDS = 300
         const val MIN_SEND_INTERVAL_MS = 8L
         const val LAYOUT_PREF = "custom_gamepad_layout"
     }
