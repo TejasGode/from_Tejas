@@ -5,9 +5,9 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** Verifies the BLE HOGP Report Map and the byte layout it advertises to Windows. */
+/** Verifies the HOGP Report Map byte layout and advertised input-report size. */
 class BleHidDescriptorTest {
-    private data class Item(val type: Int, val tag: Int, val value: Int, val size: Int)
+    private data class Item(val type: Int, val tag: Int, val value: Int)
 
     private fun parse(data: ByteArray): List<Item> {
         val items = mutableListOf<Item>()
@@ -20,7 +20,7 @@ class BleHidDescriptorTest {
             for (index in 0 until size) {
                 value = value or ((data[offset + 1 + index].toInt() and 0xFF) shl (8 * index))
             }
-            items += Item((prefix shr 2) and 0x03, prefix shr 4, value, size)
+            items += Item((prefix shr 2) and 0x03, prefix shr 4, value)
             offset += size + 1
         }
         return items
@@ -36,8 +36,7 @@ class BleHidDescriptorTest {
     @Test
     fun reportMapOmitsReportIdAndUsesHogpReportReferenceZero() {
         val items = parse(BleHidDescriptor.reportMap())
-        val reportIdItems = items.filter { it.type == 1 && it.tag == 0x8 }
-        assertTrue(reportIdItems.isEmpty())
+        assertTrue(items.none { it.type == 1 && it.tag == 0x8 })
         assertEquals(0, BleHidDescriptor.REPORT_ID)
     }
 
@@ -50,24 +49,26 @@ class BleHidDescriptorTest {
             if (item.type == 1) {
                 global[item.tag] = item.value
             } else if (item.type == 0 && item.tag == 0x8) {
-                totalInputBits += global.getValue(0x7) * global.getValue(0x9)
+                totalInputBits += (global[0x7] ?: error("Missing Report Size")) *
+                    (global[0x9] ?: error("Missing Report Count"))
             }
         }
         assertEquals(BleHidDescriptor.REPORT_LENGTH * 8, totalInputBits)
     }
 
     @Test
-    fun reportMapDefinesSixteenButtonsHatFourStickAxesAndCombinedTrigger() {
+    fun reportMapDeclaresSixteenButtonsHatFourStickAxesAndTwoTriggerAxes() {
         val reportMap = BleHidDescriptor.reportMap()
         val items = parse(reportMap)
         assertTrue(items.any { it.type == 2 && it.tag == 1 && it.value == 1 }) // Button 1
         assertTrue(items.any { it.type == 2 && it.tag == 2 && it.value == 16 }) // Button 16
         assertTrue(items.any { it.type == 2 && it.value == 0x39 }) // Hat
-        val byteValues = reportMap.map { it.toInt() and 0xFF }
-        listOf(0x30, 0x31, 0x33, 0x34, 0x32).forEach { usage ->
-            assertTrue(byteValues.windowed(2).any { it == listOf(0x09, usage) })
+        val bytes = reportMap.map { it.toInt() and 0xFF }
+        listOf(0x30, 0x31, 0x33, 0x34, 0x32, 0x35).forEach { usage ->
+            assertTrue(bytes.windowed(2).any { it == listOf(0x09, usage) })
         }
         assertTrue(items.any { it.type == 1 && it.tag == 0x9 && it.value == 16 })
+        assertTrue(items.any { it.type == 1 && it.tag == 0x9 && it.value == 6 })
     }
 
     @Test
