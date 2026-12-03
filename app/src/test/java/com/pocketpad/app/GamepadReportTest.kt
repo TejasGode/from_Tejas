@@ -11,49 +11,51 @@ class GamepadReportTest {
         (report[offset].toInt() and 0xFF) or ((report[offset + 1].toInt() and 0xFF) shl 8)
 
     @Test
-    fun neutralStateEncodesAllFiveAxesAtWordCenter() {
+    fun neutralStateEncodesOriginalNineByteWireReport() {
         val report = GamepadReport.encode(GamepadState())
-        assertEquals(13, report.size)
+        assertEquals(9, report.size)
         assertEquals(0, report[0].toInt() and 0xFF)
         assertEquals(0, report[1].toInt() and 0xFF)
         assertEquals(GamepadState.HAT_NEUTRAL, report[2].toInt() and 0x0F)
-        for (offset in listOf(3, 5, 7, 9, 11)) assertEquals(0x8000, word(report, offset))
+        for (offset in listOf(3, 4, 5, 6)) {
+            assertEquals(128, report[offset].toInt() and 0xFF)
+        }
+        assertEquals(0x8000, word(report, 7))
     }
 
     @Test
-    fun stickAxesAre16BitLittleEndianAndInWindowsUsageOrder() {
+    fun stickAxesAreEightBitAndKeepWindowsUsageOrder() {
         val state = GamepadState()
         state.leftX = 255
         state.leftY = 0
         state.rightX = 64
         state.rightY = 192
         val report = GamepadReport.encode(state)
-        assertEquals(0xFFFF, word(report, 3))
-        assertEquals(0xFFFF, word(report, 5))
-        assertEquals(64 * 0x8000 / 128, word(report, 7))
-        assertEquals(64 * 0x8000 / 128, word(report, 9))
+        assertEquals(255, report[3].toInt() and 0xFF)
+        assertEquals(255, report[4].toInt() and 0xFF)
+        assertEquals(64, report[5].toInt() and 0xFF)
+        assertEquals(64, report[6].toInt() and 0xFF)
     }
 
     @Test
-    fun triggerCombinationUsesCenteredWordZAxis() {
+    fun triggerCombinationUsesCenteredSixteenBitZAxis() {
         val state = GamepadState()
-        assertEquals(0x8000, word(GamepadReport.encode(state), 11))
+        assertEquals(0x8000, word(GamepadReport.encode(state), 7))
         state.leftTrigger = 64
         state.rightTrigger = 0
-        assertEquals(0xC000, word(GamepadReport.encode(state), 11))
+        assertEquals(0xC000, word(GamepadReport.encode(state), 7))
         state.leftTrigger = 0
         state.rightTrigger = 64
-        assertEquals(0x4000, word(GamepadReport.encode(state), 11))
+        assertEquals(0x4000, word(GamepadReport.encode(state), 7))
         state.leftTrigger = 255
         state.rightTrigger = 0
-        assertEquals(0xFFFF, word(GamepadReport.encode(state), 11))
+        assertEquals(0xFFFF, word(GamepadReport.encode(state), 7))
         state.leftTrigger = 0
         state.rightTrigger = 255
-        assertEquals(0x0000, word(GamepadReport.encode(state), 11))
+        assertEquals(0x0000, word(GamepadReport.encode(state), 7))
         state.leftTrigger = 255
         state.rightTrigger = 255
-        val both = GamepadReport.encode(state)
-        assertEquals(0x8000, word(both, 11))
+        assertEquals(0x8000, word(GamepadReport.encode(state), 7))
     }
 
     @Test
@@ -76,9 +78,9 @@ class GamepadReportTest {
         state.leftTrigger = 999
         state.rightTrigger = -30
         val report = GamepadReport.encode(state)
-        assertEquals(0x0000, word(report, 3))
-        assertEquals(0x0000, word(report, 5))
-        assertEquals(0xFFFF, word(report, 11))
+        assertEquals(0x00, report[3].toInt() and 0xFF)
+        assertEquals(0x00, report[4].toInt() and 0xFF)
+        assertEquals(0xFFFF, word(report, 7))
     }
 
     @Test
@@ -93,6 +95,9 @@ class GamepadReportTest {
         val report = GamepadReport.encode(state)
         assertEquals(0, report[0].toInt() and 0xFF)
         assertEquals(GamepadState.HAT_NEUTRAL, state.hat)
-        for (offset in listOf(3, 5, 7, 9, 11)) assertEquals(0x8000, word(report, offset))
+        for (offset in listOf(3, 4, 5, 6)) {
+            assertEquals(128, report[offset].toInt() and 0xFF)
+        }
+        assertEquals(0x8000, word(report, 7))
     }
 }
