@@ -11,8 +11,8 @@ android {
         applicationId = "com.tejas.pocketpadtest"
         minSdk = 28
         targetSdk = 35
-        versionCode = 3
-        versionName = "1.0.2-hid-registration-fix"
+        versionCode = 4
+        versionName = "1.0.3-windows-connect-fix"
     }
 
     buildTypes {
