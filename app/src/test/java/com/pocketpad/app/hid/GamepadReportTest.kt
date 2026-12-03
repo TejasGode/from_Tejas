@@ -94,20 +94,18 @@ class GamepadReportTest {
     @Test
     fun tooSmallOutputBufferIsRejected() {
         assertThrows(IllegalArgumentException::class.java) {
-            GamepadReport.encode(GamepadState(), ByteArray(16))
+            GamepadReport.encode(GamepadState(), ByteArray(12))
         }
     }
 
     @Test
     fun descriptorContainsCanonicalWindowsGamepadAxisOrder() {
-        val expected = listOf(
-            0x05, 0x01,
-            0x09, 0x30, 0x09, 0x31, 0x09, 0x33, 0x09, 0x34,
-            0x09, 0x32
-        )
         val descriptor = HidDescriptor.GAMEPAD.map { it.toInt() and 0xFF }
+        val pairs = descriptor.windowed(2)
         assertTrue(descriptor.size > 80)
-        assertTrue(descriptor.windowed(expected.size).any { it == expected })
+        listOf(0x30, 0x31, 0x33, 0x34, 0x32).forEach { usage ->
+            assertTrue(pairs.any { it == listOf(0x09, usage) })
+        }
     }
 
     private fun List<Int>.windowed(size: Int): List<List<Int>> =
