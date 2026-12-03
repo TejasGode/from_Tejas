@@ -6,7 +6,6 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
 import android.bluetooth.BluetoothAdapter
-import android.bluetooth.BluetoothClass
 import android.bluetooth.BluetoothDevice
 import android.content.BroadcastReceiver
 import android.content.Context
@@ -19,53 +18,49 @@ import android.util.Log
 import com.pocketpad.app.ControllerHub
 import com.pocketpad.app.MainActivity
 import com.pocketpad.app.R
-import com.pocketpad.app.hid.HidGamepad
-import java.util.concurrent.Executor
+import com.pocketpad.app.hid.BleHidPeripheral
 
-/**
- * Keeps the HID registration alive while the pad is in use. Android unregisters
- * HID apps that leave the foreground, so registration is owned by this service.
- */
+/** Foreground owner for the BLE HID GATT server and its advertising lifecycle. */
 class HidService : Service() {
 
-    private val TAG = "HidService"
-    private var gamepad: HidGamepad? = null
+    private var peripheral: BleHidPeripheral? = null
     private var receiverRegistered = false
 
-    /** Re-register the HID profile when Bluetooth is switched back on. */
     private val bluetoothStateReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
             when (intent.action) {
                 BluetoothAdapter.ACTION_STATE_CHANGED -> {
                     when (intent.getIntExtra(BluetoothAdapter.EXTRA_STATE, BluetoothAdapter.ERROR)) {
-                        BluetoothAdapter.STATE_ON -> gamepad?.start()
-                        BluetoothAdapter.STATE_TURNING_OFF, BluetoothAdapter.STATE_OFF ->
-                            ControllerHub.updateStatus("Bluetooth is off — turn it on")
+                        BluetoothAdapter.STATE_ON -> peripheral?.start()
+                        BluetoothAdapter.STATE_TURNING_OFF,
+                        BluetoothAdapter.STATE_OFF -> {
+                            peripheral?.stop()
+                            ControllerHub.updateStatus("Bluetooth is off — turn it on to use PocketPad")
+                        }
                     }
                 }
                 BluetoothDevice.ACTION_BOND_STATE_CHANGED -> {
-                    val state = intent.getIntExtra(BluetoothDevice.EXTRA_BOND_STATE, BluetoothDevice.ERROR)
-                    if (state != BluetoothDevice.BOND_BONDED) return
+                    val state = intent.getIntExtra(
+                        BluetoothDevice.EXTRA_BOND_STATE,
+                        BluetoothDevice.ERROR
+                    )
                     @Suppress("DEPRECATION")
-                    val device: BluetoothDevice? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                        intent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE, BluetoothDevice::class.java)
-                    } else {
-                        intent.getParcelableExtra<BluetoothDevice>(BluetoothDevice.EXTRA_DEVICE)
-                    }
-                    if (device == null) return
-                    // Do not try to connect the gamepad profile to headphones, watches or phones.
-                    // Desktop/laptop hosts normally advertise the COMPUTER major class. If the
-                    // class is unavailable, the user can still select the host from Pair / Retry.
-                    val isComputer = try {
-                        device.bluetoothClass?.majorDeviceClass == BluetoothClass.Device.Major.COMPUTER
-                    } catch (e: SecurityException) {
-                        false
-                    }
-                    if (isComputer) {
-                        ControllerHub.updateStatus("Windows PC paired — opening controller connection…")
-                        gamepad?.connectTo(device)
-                    } else {
-                        Log.i(TAG, "Ignoring non-computer bonded device for HID gamepad")
+                    val device: BluetoothDevice? =
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                            intent.getParcelableExtra(
+                                BluetoothDevice.EXTRA_DEVICE,
+                                BluetoothDevice::class.java
+                            )
+                        } else {
+                            intent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE)
+                        }
+                    if (device != null) {
+                        peripheral?.onBondStateChanged(device, state)
+                        if (state == BluetoothDevice.BOND_BONDED) {
+                            ControllerHub.updateStatus(
+                                "Bluetooth pairing completed — Windows is configuring the HID gamepad…"
+                            )
+                        }
                     }
                 }
             }
@@ -76,18 +71,15 @@ class HidService : Service() {
         super.onCreate()
         instance = this
         if (!startInForeground()) {
-            ControllerHub.updateStatus("Could not start the controller service — check permissions")
+            ControllerHub.updateStatus("Could not start the controller foreground service")
             stopSelf()
             return
         }
 
-        val executor = Executor { command -> mainExecutor.execute(command) }
-        val controller = HidGamepad(this, executor, object : HidGamepad.Listener {
-            override fun onStatus(message: String) {
-                ControllerHub.updateStatus(message)
-            }
-        })
-        gamepad = controller
+        val controller = BleHidPeripheral(this) { message ->
+            ControllerHub.updateStatus(message)
+        }
+        peripheral = controller
         ControllerHub.gamepad = controller
 
         val filter = IntentFilter(BluetoothAdapter.ACTION_STATE_CHANGED).apply {
@@ -104,10 +96,7 @@ class HidService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        // start() is a no-op when already running, but recovers after Bluetooth was off
-        // or the HID proxy dropped. Not sticky: without the UI the pad is useless, and a
-        // background restart would hit foreground-service start restrictions.
-        gamepad?.start()
+        peripheral?.start()
         return START_NOT_STICKY
     }
 
@@ -121,8 +110,8 @@ class HidService : Service() {
             unregisterReceiver(bluetoothStateReceiver)
             receiverRegistered = false
         }
-        gamepad?.stop()
-        gamepad = null
+        peripheral?.stop()
+        peripheral = null
         ControllerHub.gamepad = null
         if (instance === this) instance = null
         super.onDestroy()
@@ -182,8 +171,7 @@ class HidService : Service() {
             private set
 
         fun ensureStarted(context: Context) {
-            val intent = Intent(context, HidService::class.java)
-            context.startForegroundService(intent)
+            context.startForegroundService(Intent(context, HidService::class.java))
         }
     }
 }
