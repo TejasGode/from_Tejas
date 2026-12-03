@@ -77,7 +77,7 @@ class HidDescriptorTest {
     }
 
     @Test
-    fun descriptorInputsSumToThirteenBytes() {
+    fun descriptorInputsSumToSeventeenBytes() {
         assertEquals(GamepadReport.LENGTH * 8, inputFields().sumOf { it.bits })
     }
 
@@ -87,11 +87,12 @@ class HidDescriptorTest {
     }
 
     @Test
-    fun fourSticksAndTriggerAxesAreFive16BitWords() {
+    fun fourStickAxesPlusCombinedAndIndependentTriggersAreSix16BitWords() {
         val axes = inputFields().filter { it.logicalMax == 65535 }
-        assertEquals(2, axes.size)
+        assertEquals(3, axes.size)
         assertEquals(64, axes[0].bits)
         assertEquals(16, axes[1].bits)
+        assertEquals(32, axes[2].bits)
         for (axis in axes) {
             assertEquals(0, axis.physicalMin)
             assertEquals(65535, axis.physicalMax)
