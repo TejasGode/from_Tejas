@@ -1,7 +1,7 @@
 name: PocketPad HID Fix Test Build
 on:
   push:
-    branches: [ pocketpad-hid-axis-fix ]
+    branches: [ pocketpad-hid-registration-v3 ]
   workflow_dispatch:
 permissions:
   contents: read
