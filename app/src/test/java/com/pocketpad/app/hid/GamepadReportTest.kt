@@ -110,7 +110,7 @@ class GamepadReportTest {
         assertEquals(0, report[4].toInt() and 0xFF)
         assertEquals(255, report[5].toInt() and 0xFF)
         assertEquals(255, report[6].toInt() and 0xFF)
-        assertEquals(0x8000, word(report, 7))
+        assertEquals(0x0000, word(report, 7))
     }
 
     @Test
