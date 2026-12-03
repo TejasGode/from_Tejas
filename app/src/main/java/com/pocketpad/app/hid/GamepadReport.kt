@@ -6,6 +6,7 @@ import com.pocketpad.app.input.GamepadState
 object GamepadReport {
     const val REPORT_ID = 1
     const val LENGTH = 9
+    const val MAX_GET_REPORT_BUFFER = 4096
 
     fun encode(state: GamepadState, out: ByteArray = ByteArray(LENGTH)): ByteArray {
         require(out.size >= LENGTH) { "Report buffer must be at least $LENGTH bytes" }
@@ -30,6 +31,19 @@ object GamepadReport {
         out[7] = (z and 0xFF).toByte()
         out[8] = ((z ushr 8) and 0xFF).toByte()
         return out
+    }
+
+    /**
+     * GET_REPORT carries no Report ID in the data payload. Android documents that
+     * the reply must contain at least the requested buffer size, so preserve the
+     * descriptor bytes and zero-pad only the unused tail.
+     */
+    fun prepareGetReport(report: ByteArray, requestedBufferSize: Int): ByteArray {
+        require(report.size >= LENGTH) { "Input report is shorter than the descriptor report" }
+        require(requestedBufferSize in 0..MAX_GET_REPORT_BUFFER) {
+            "Invalid GET_REPORT buffer size: $requestedBufferSize"
+        }
+        return report.copyOf(maxOf(report.size, requestedBufferSize))
     }
 
     /** Positive Z = LT, negative Z = RT; neutral/equal triggers = 0x8000. */
