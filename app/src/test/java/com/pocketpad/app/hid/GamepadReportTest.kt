@@ -16,13 +16,11 @@ class GamepadReportTest {
     fun neutralReportHasExpectedLengthAndCenteredAxes() {
         val report = GamepadReport.encode(GamepadState())
 
-        assertEquals(17, report.size)
+        assertEquals(13, report.size)
         assertEquals(8, report[2].toInt() and 0x0F)
         listOf(3, 5, 7, 9, 11).forEach {
             assertEquals(0x8000, unsigned16(report, it))
         }
-        assertEquals(0, unsigned16(report, 13))
-        assertEquals(0, unsigned16(report, 15))
     }
 
     @Test
@@ -68,29 +66,29 @@ class GamepadReportTest {
     }
 
     @Test
-    fun triggersPreserveIndependentValuesAndCombinedZDirection() {
-        val state = GamepadState().apply {
-            leftTrigger = 255
-            rightTrigger = 0
-        }
-        var report = GamepadReport.encode(state)
-        assertEquals(0xFFFF, unsigned16(report, 11))
-        assertEquals(0xFFFF, unsigned16(report, 13))
-        assertEquals(0, unsigned16(report, 15))
+    fun triggersUseMicrosoftCenteredCombinedZAxis() {
+        val state = GamepadState()
+        assertEquals(0x8000, unsigned16(GamepadReport.encode(state), 11))
+
+        state.leftTrigger = 64
+        state.rightTrigger = 0
+        assertEquals(0xC000, unsigned16(GamepadReport.encode(state), 11))
+
+        state.leftTrigger = 0
+        state.rightTrigger = 64
+        assertEquals(0x4000, unsigned16(GamepadReport.encode(state), 11))
+
+        state.leftTrigger = 255
+        state.rightTrigger = 0
+        assertEquals(0xFFFF, unsigned16(GamepadReport.encode(state), 11))
 
         state.leftTrigger = 0
         state.rightTrigger = 255
-        report = GamepadReport.encode(state)
-        assertEquals(0, unsigned16(report, 11))
-        assertEquals(0, unsigned16(report, 13))
-        assertEquals(0xFFFF, unsigned16(report, 15))
+        assertEquals(0, unsigned16(GamepadReport.encode(state), 11))
 
         state.leftTrigger = 255
         state.rightTrigger = 255
-        report = GamepadReport.encode(state)
-        assertEquals(0x8000, unsigned16(report, 11))
-        assertEquals(0xFFFF, unsigned16(report, 13))
-        assertEquals(0xFFFF, unsigned16(report, 15))
+        assertEquals(0x8000, unsigned16(GamepadReport.encode(state), 11))
     }
 
     @Test
@@ -101,13 +99,15 @@ class GamepadReportTest {
     }
 
     @Test
-    fun descriptorContainsIndependentSimulationControlAxes() {
+    fun descriptorContainsCanonicalWindowsGamepadAxisOrder() {
+        val expected = listOf(
+            0x05, 0x01,
+            0x09, 0x30, 0x09, 0x31, 0x09, 0x33, 0x09, 0x34,
+            0x09, 0x32
+        )
         val descriptor = HidDescriptor.GAMEPAD.map { it.toInt() and 0xFF }
         assertTrue(descriptor.size > 80)
-        // Usage Page (Simulation Controls), Usage (Brake), Usage (Accelerator).
-        assertTrue(descriptor.windowed(2).any { it == listOf(0x05, 0x02) })
-        assertTrue(descriptor.windowed(2).any { it == listOf(0x09, 0xC5) })
-        assertTrue(descriptor.windowed(2).any { it == listOf(0x09, 0xC4) })
+        assertTrue(descriptor.windowed(expected.size).any { it == expected })
     }
 
     private fun List<Int>.windowed(size: Int): List<List<Int>> =
