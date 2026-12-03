@@ -1,7 +1,6 @@
 package com.pocketpad.app.input
 
 import kotlin.math.atan2
-import kotlin.math.floorMod
 import kotlin.math.hypot
 import kotlin.math.round
 import kotlin.math.roundToInt
@@ -29,7 +28,7 @@ object GamepadInputMapper {
             return GamepadState.HAT_NEUTRAL
         }
         val angle = Math.toDegrees(atan2(dy.toDouble(), dx.toDouble()))
-        return floorMod(round((angle + 90.0) / 45.0).toInt(), 8)
+        return Math.floorMod(round((angle + 90.0) / 45.0).toInt(), 8)
     }
 
     /** Maps vertical trigger travel from its top edge to 70% of its height. */
