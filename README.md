@@ -86,6 +86,7 @@ git push origin v1.0.0
   `joy.cpl` / `Game Controllers`.
 - **Drops when switching apps** — PocketPad uses a foreground service; make sure the
   ongoing notification is present and battery optimization is not killing the app.
+- **Connects briefly, then disconnects** — remove the old PocketPad device from Windows Bluetooth settings and forget the PC on the phone, then restart Bluetooth on both sides and pair again. Windows must discover the current report descriptor rather than reuse the earlier test pairing. Keep the phone app open during pairing and close any other app that registers as a Bluetooth HID device.
 - **"Bluetooth HID not supported"** — the phone firmware lacks the HID Device profile.
 
 ## Project layout
