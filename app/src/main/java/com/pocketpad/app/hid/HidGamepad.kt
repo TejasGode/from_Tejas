@@ -28,7 +28,9 @@ class HidGamepad(
     private val manager = context.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager
     private val adapter: BluetoothAdapter? = manager?.adapter
     private val handler = Handler(Looper.getMainLooper())
+    private val connectionPrefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
+    private var pendingConnect: BluetoothDevice? = null
     private var hidDevice: BluetoothHidDevice? = null
     private var host: BluetoothDevice? = null
     private var registered = false
@@ -224,7 +226,16 @@ class HidGamepad(
             }
 
             if (pluggedDevice == null) {
-                listener.onStatus("Controller ready — tap Pair, then select PocketPad Controller on Windows")
+                val queuedHost = pendingConnect
+                pendingConnect = null
+                if (queuedHost != null) {
+                    connectTo(queuedHost)
+                    return
+                }
+                if (reconnectLastDevice()) return
+                listener.onStatus(
+                    "Controller ready — pair with Windows once; PocketPad will then connect automatically"
+                )
                 return
             }
 
@@ -256,6 +267,12 @@ class HidGamepad(
             Log.i(TAG, "onConnectionStateChanged state=" + state)
             when (state) {
                 BluetoothProfile.STATE_CONNECTED -> if (registered) markConnected(device)
+                BluetoothProfile.STATE_CONNECTING -> {
+                    if (device != null) {
+                        host = device
+                        listener.onStatus("Connecting to " + safeName(device) + "…")
+                    }
+                }
                 BluetoothProfile.STATE_DISCONNECTED -> {
                     if (device == null || device == host) {
                         host = null
@@ -306,6 +323,8 @@ class HidGamepad(
 
     private fun markConnected(device: BluetoothDevice?) {
         host = device ?: host
+        host?.let { connectionPrefs.edit().putString(KEY_LAST_HOST, it.address).apply() }
+        pendingConnect = null
         connected = true
         lastReport = null
         retries = 0
@@ -360,6 +379,90 @@ class HidGamepad(
     }
 
     fun isRegistered(): Boolean = registered && hidDevice != null
+
+    /** Return paired Bluetooth hosts so the user can select the Windows PC once. */
+    @SuppressLint("MissingPermission")
+    fun pairedDevices(): List<BluetoothDevice> = try {
+        adapter?.bondedDevices?.toList() ?: emptyList()
+    } catch (e: SecurityException) {
+        Log.w(TAG, "bondedDevices permission denied", e)
+        emptyList()
+    }
+
+    /** Reconnect to the last selected / connected host after registration or app restart. */
+    @SuppressLint("MissingPermission")
+    fun reconnectLastDevice(): Boolean {
+        val address = connectionPrefs.getString(KEY_LAST_HOST, null) ?: return false
+        val device = pairedDevices().firstOrNull { it.address.equals(address, ignoreCase = true) }
+        if (device == null) {
+            connectionPrefs.edit().remove(KEY_LAST_HOST).apply()
+            return false
+        }
+        return connectTo(device)
+    }
+
+    /**
+     * Android HID is the peripheral side. After Windows bonds as a phone, the phone must
+     * initiate the HID profile connection to that already-bonded host.
+     */
+    @SuppressLint("MissingPermission")
+    fun connectTo(device: BluetoothDevice): Boolean {
+        if (device.bondState != BluetoothDevice.BOND_BONDED) {
+            listener.onStatus("Pair this PC with the phone in Windows Bluetooth settings first")
+            return false
+        }
+        connectionPrefs.edit().putString(KEY_LAST_HOST, device.address).apply()
+
+        if (!isRegistered()) {
+            pendingConnect = device
+            if (!starting) start()
+            listener.onStatus("PC paired — preparing controller connection to " + safeName(device) + "…")
+            return true
+        }
+
+        val hid = hidDevice ?: run {
+            pendingConnect = device
+            start()
+            return true
+        }
+        val state = try {
+            hid.getConnectionState(device)
+        } catch (e: SecurityException) {
+            Log.e(TAG, "getConnectionState denied", e)
+            listener.onStatus("Bluetooth permission was denied while checking the PC connection")
+            return false
+        }
+        if (state == BluetoothProfile.STATE_CONNECTED) {
+            markConnected(device)
+            return true
+        }
+        if (state == BluetoothProfile.STATE_CONNECTING) {
+            host = device
+            listener.onStatus("Connecting to " + safeName(device) + "…")
+            return true
+        }
+
+        host = device
+        connected = false
+        lastReport = null
+        listener.onStatus("Connecting to " + safeName(device) + "…")
+        val accepted = try {
+            hid.connect(device)
+        } catch (e: SecurityException) {
+            Log.e(TAG, "HID connect permission failure", e)
+            false
+        } catch (e: RuntimeException) {
+            Log.e(TAG, "HID connect failed", e)
+            false
+        }
+        Log.i(TAG, "connect(" + safeName(device) + ") returned " + accepted)
+        if (!accepted) {
+            listener.onStatus(
+                "Android could not start the PC connection. Remove the old Windows pairing and pair again."
+            )
+        }
+        return accepted
+    }
 
     fun send(state: GamepadState) {
         val report = GamepadReport.encode(state)
@@ -445,6 +548,8 @@ class HidGamepad(
 
     private companion object {
         const val TAG = "HidGamepad"
+        const val PREFS_NAME = "pocketpad_hid_connection"
+        const val KEY_LAST_HOST = "last_host_address"
         const val PROFILE_TIMEOUT_MS = 12_000L
         const val REGISTRATION_TIMEOUT_MS = 12_000L
         const val MAX_RETRIES = 5
