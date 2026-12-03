@@ -13,7 +13,7 @@ class GamepadReportTest {
     @Test
     fun neutralStateEncodesAllFiveAxesAtWordCenter() {
         val report = GamepadReport.encode(GamepadState())
-        assertEquals(13, report.size)
+        assertEquals(17, report.size)
         assertEquals(0, report[0].toInt() and 0xFF)
         assertEquals(0, report[1].toInt() and 0xFF)
         assertEquals(GamepadState.HAT_NEUTRAL, report[2].toInt() and 0x0F)
@@ -40,10 +40,10 @@ class GamepadReportTest {
         assertEquals(0x8000, word(GamepadReport.encode(state), 11))
         state.leftTrigger = 64
         state.rightTrigger = 0
-        assertEquals(0xC000, word(GamepadReport.encode(state), 11))
+        assertEquals(0xA01F, word(GamepadReport.encode(state), 11))
         state.leftTrigger = 0
         state.rightTrigger = 64
-        assertEquals(0x4000, word(GamepadReport.encode(state), 11))
+        assertEquals(0x5FE0, word(GamepadReport.encode(state), 11))
         state.leftTrigger = 255
         state.rightTrigger = 0
         assertEquals(0xFFFF, word(GamepadReport.encode(state), 11))
@@ -52,7 +52,10 @@ class GamepadReportTest {
         assertEquals(0x0000, word(GamepadReport.encode(state), 11))
         state.leftTrigger = 255
         state.rightTrigger = 255
-        assertEquals(0x8000, word(GamepadReport.encode(state), 11))
+        val both = GamepadReport.encode(state)
+        assertEquals(0x8000, word(both, 11))
+        assertEquals(0xFFFF, word(both, 13))
+        assertEquals(0xFFFF, word(both, 15))
     }
 
     @Test
