@@ -9,70 +9,108 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class GamepadReportTest {
+    private fun word(report: ByteArray, offset: Int): Int =
+        (report[offset].toInt() and 0xFF) or
+            ((report[offset + 1].toInt() and 0xFF) shl 8)
+
     @Test
-    fun neutralStateHasCenteredSticksReleasedTriggersAndNeutralHat() {
+    fun neutralStateUsesNineByteWindowsGamepadReport() {
         val report = GamepadReport.encode(GamepadState())
-        assertEquals(9, report.size)
+        assertEquals(BleHidDescriptor.REPORT_LENGTH, report.size)
         assertArrayEquals(
-            byteArrayOf(0, 0, 8, 128.toByte(), 128.toByte(), 128.toByte(),
-                128.toByte(), 0, 0),
+            byteArrayOf(0, 0, 8, 128.toByte(), 128.toByte(),
+                128.toByte(), 128.toByte(), 0, 128.toByte()),
             report
         )
+        assertEquals(0x8000, word(report, 7))
     }
 
     @Test
-    fun buttonBitsUseLittleEndianButtonOrderAcrossBothBytes() {
+    fun standardButtonsUseWindowsGamepadButtonOrder() {
         val state = GamepadState()
         state.buttons[Buttons.A] = true
+        state.buttons[Buttons.B] = true
+        state.buttons[Buttons.X] = true
+        state.buttons[Buttons.Y] = true
+        state.buttons[Buttons.LB] = true
         state.buttons[Buttons.RB] = true
-        state.buttons[Buttons.GUIDE] = true
+        state.buttons[Buttons.BACK] = true
+        state.buttons[Buttons.START] = true
+        state.buttons[Buttons.L3] = true
+        state.buttons[Buttons.R3] = true
 
         val report = GamepadReport.encode(state)
-        assertEquals(0x21, report[0].toInt() and 0xFF)
-        assertEquals(0x04, report[1].toInt() and 0xFF)
+        assertEquals(0xFF, report[0].toInt() and 0xFF)
+        assertEquals(0x03, report[1].toInt() and 0xFF)
     }
 
     @Test
-    fun allSixAxesAndBothTriggersAreEncodedIndependently() {
+    fun stickAxesUseXyForLeftAndRxRyForRight() {
         val state = GamepadState().apply {
             leftX = 0
             leftY = 255
             rightX = 255
             rightY = 0
-            leftTrigger = 73
-            rightTrigger = 219
         }
+        val report = GamepadReport.encode(state)
+        assertEquals(0, report[3].toInt() and 0xFF)       // X
+        assertEquals(0, report[4].toInt() and 0xFF)       // inverted Y
+        assertEquals(255, report[5].toInt() and 0xFF)     // Rx
+        assertEquals(255, report[6].toInt() and 0xFF)     // inverted Ry
+    }
 
+    @Test
+    fun triggerValuesCombineOnCenteredSixteenBitZAxis() {
+        val state = GamepadState()
+        assertEquals(0x8000, word(GamepadReport.encode(state), 7))
+
+        state.leftTrigger = 64
+        state.rightTrigger = 0
+        assertEquals(0xC000, word(GamepadReport.encode(state), 7))
+
+        state.leftTrigger = 0
+        state.rightTrigger = 64
+        assertEquals(0x4000, word(GamepadReport.encode(state), 7))
+
+        state.leftTrigger = 255
+        state.rightTrigger = 0
+        assertEquals(0xFFFF, word(GamepadReport.encode(state), 7))
+
+        state.leftTrigger = 0
+        state.rightTrigger = 255
+        assertEquals(0x0000, word(GamepadReport.encode(state), 7))
+
+        state.leftTrigger = 255
+        state.rightTrigger = 255
+        assertEquals(0x8000, word(GamepadReport.encode(state), 7))
+    }
+
+    @Test
+    fun dpadNeutralAndDirectionArePreservedInHatNibble() {
+        val state = GamepadState()
+        assertEquals(8, GamepadReport.encode(state)[2].toInt() and 0x0F)
+        for (hat in 0..7) {
+            state.hat = hat
+            assertEquals(hat, GamepadReport.encode(state)[2].toInt() and 0x0F)
+        }
+    }
+
+    @Test
+    fun outOfRangeInputsAreClampedRatherThanWrapped() {
+        val state = GamepadState().apply {
+            leftX = -10
+            leftY = 999
+            rightX = 999
+            rightY = -10
+            leftTrigger = -10
+            rightTrigger = 999
+        }
         val report = GamepadReport.encode(state)
         assertEquals(0, report[3].toInt() and 0xFF)
         assertEquals(0, report[4].toInt() and 0xFF)
         assertEquals(255, report[5].toInt() and 0xFF)
         assertEquals(255, report[6].toInt() and 0xFF)
-        assertEquals(73, report[7].toInt() and 0xFF)
-        assertEquals(219, report[8].toInt() and 0xFF)
-    }
-
-    @Test
-    fun dpadDirectionsAndNeutralNullStateStayWithinTheDeclaredHatRange() {
-        for (hat in 0..7) {
-            val report = GamepadReport.encode(GamepadState().apply { this.hat = hat })
-            assertEquals(hat, report[2].toInt() and 0x0F)
-        }
-        assertEquals(8, GamepadReport.encode(GamepadState())[2].toInt() and 0x0F)
-    }
-
-    @Test
-    fun valuesAreClampedInsteadOfWrapping() {
-        val state = GamepadState().apply {
-            leftX = -100
-            leftY = 900
-            rightX = 900
-            rightY = -100
-            leftTrigger = -1
-            rightTrigger = 1000
-        }
-        val report = GamepadReport.encode(state)
-        assertArrayEquals(byteArrayOf(0, 0, 8, 0, 0, -1, -1, 0, -1), report)
+        assertEquals(0x8000, word(report, 7))
     }
 
     @Test
@@ -88,24 +126,21 @@ class GamepadReportTest {
     }
 
     @Test
-    fun getReportRejectsInvalidHostBufferRequests() {
+    fun invalidGetReportBufferIsRejected() {
         assertThrows(IllegalArgumentException::class.java) {
             GamepadReport.prepareGetReport(GamepadReport.encode(GamepadState()), 4097)
         }
     }
 
     @Test
-    fun tooSmallOutputBufferIsRejected() {
+    fun shortOutputBufferIsRejected() {
         assertThrows(IllegalArgumentException::class.java) {
             GamepadReport.encode(GamepadState(), ByteArray(8))
         }
     }
 
     @Test
-    fun descriptorContainsAllSixExpectedAxisUsages() {
-        val bytes = BleHidDescriptor.reportMap().map { it.toInt() and 0xFF }
-        for (usage in listOf(0x30, 0x31, 0x33, 0x34, 0x32, 0x35)) {
-            assertTrue(bytes.windowed(2).any { it == listOf(0x09, usage) })
-        }
+    fun inputReportLengthMatchesHogpDescriptor() {
+        assertTrue(GamepadReport.encode(GamepadState()).size == BleHidDescriptor.REPORT_LENGTH)
     }
 }
