@@ -265,6 +265,8 @@ class GamepadView @JvmOverloads constructor(
         if (hypot(x - target.startX, y - target.startY) > unit * 0.02f) {
             target.moved = true
         }
+        target.currentX = x
+        target.currentY = y
         applyTarget(target, x, y)
         notifyChanged()
     }
@@ -300,6 +302,20 @@ class GamepadView @JvmOverloads constructor(
     }
 
     private fun releaseTarget(target: Target) {
+        // Keep a control active when a second finger is still holding that same control.
+        // This matters for repeated face/shoulder presses and for two-thumb stick handling.
+        var remaining: Target? = null
+        for (i in 0 until pointers.size()) {
+            val other = pointers.valueAt(i)
+            if (other.kind == target.kind && other.index == target.index) {
+                remaining = other
+                break
+            }
+        }
+        if (remaining != null) {
+            applyTarget(remaining, remaining.currentX, remaining.currentY)
+            return
+        }
         when (target.kind) {
             Kind.LEFT_STICK -> {
                 state.leftX = GamepadState.CENTER
@@ -339,8 +355,10 @@ class GamepadView @JvmOverloads constructor(
         }
         val nx = (dx / radius).coerceIn(-1f, 1f)
         val ny = (dy / radius).coerceIn(-1f, 1f)
-        val ax = (GamepadState.CENTER + nx * 127f).roundToInt().coerceIn(0, 255)
-        val ay = (GamepadState.CENTER + ny * 127f).roundToInt().coerceIn(0, 255)
+        val ax = (GamepadState.CENTER + if (nx < 0f) nx * 128f else nx * 127f)
+            .roundToInt().coerceIn(0, 255)
+        val ay = (GamepadState.CENTER + if (ny < 0f) ny * 128f else ny * 127f)
+            .roundToInt().coerceIn(0, 255)
         if (left) {
             state.leftX = ax
             state.leftY = ay
@@ -867,6 +885,8 @@ class GamepadView @JvmOverloads constructor(
         val startY: Float
     ) {
         var moved = false
+        var currentX: Float = startX
+        var currentY: Float = startY
     }
 
     private class Transform(
