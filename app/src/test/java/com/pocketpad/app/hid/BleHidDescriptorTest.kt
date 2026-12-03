@@ -59,10 +59,8 @@ class BleHidDescriptorTest {
     @Test
     fun reportMapDefinesSixteenButtonsHatFourStickAxesAndCombinedTrigger() {
         val items = parse(BleHidDescriptor.reportMap())
-        val usages = items.filter { it.type == 2 && it.tag == 0 }
-            .map { it.value }
-        assertTrue(usages.contains(0x05)) // Button page
-        assertTrue(usages.contains(0x01)) // Generic Desktop page
+        assertTrue(items.any { it.type == 2 && it.tag == 1 && it.value == 1 }) // Button 1
+        assertTrue(items.any { it.type == 2 && it.tag == 2 && it.value == 16 }) // Button 16
         assertTrue(items.any { it.type == 2 && it.value == 0x39 }) // Hat
         listOf(0x30, 0x31, 0x33, 0x34, 0x32).forEach { usage ->
             assertTrue(items.any { it.type == 2 && it.value == usage })
