@@ -1,7 +1,7 @@
 name: PocketPad HID Fix Test Build
 on:
   push:
-    branches: [ pocketpad-hid-registration-v3 ]
+    branches: [ pocketpad-windows-connect-v4 ]
   workflow_dispatch:
 permissions:
   contents: read
