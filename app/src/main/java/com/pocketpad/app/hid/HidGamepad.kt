@@ -13,6 +13,7 @@ import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.util.Log
 import com.pocketpad.app.input.GamepadState
 import java.util.concurrent.Executor
@@ -47,6 +48,8 @@ class HidGamepad(
     private var retryScheduled = false
     private var retries = 0
     private var reportFailureShown = false
+    private var connectedAtElapsedMs = 0L
+    private var virtualCableUnplugSeen = false
 
     fun start() {
         if (starting) return
@@ -265,7 +268,10 @@ class HidGamepad(
 
         override fun onConnectionStateChanged(device: BluetoothDevice?, state: Int) {
             if (attempt != attemptId) return
-            Log.i(TAG, "onConnectionStateChanged state=" + state)
+            val peer = device?.let { safeName(it) } ?: "unknown host"
+            Log.i(TAG, "onConnectionStateChanged peer=" + peer +
+                " state=" + state + " registered=" + registered +
+                " virtualCableUnplugSeen=" + virtualCableUnplugSeen)
             when (state) {
                 BluetoothProfile.STATE_CONNECTED -> if (registered) markConnected(device)
                 BluetoothProfile.STATE_CONNECTING -> {
@@ -276,10 +282,31 @@ class HidGamepad(
                 }
                 BluetoothProfile.STATE_DISCONNECTED -> {
                     if (device == null || device == host) {
-                        host = null
+                        val duration = if (connectedAtElapsedMs > 0L) {
+                            (SystemClock.elapsedRealtime() - connectedAtElapsedMs).coerceAtLeast(0L)
+                        } else {
+                            0L
+                        }
+                        connectedAtElapsedMs = 0L
                         connected = false
                         lastReport = null
-                        listener.onStatus("Controller ready, but PC is disconnected — tap Pair to reconnect")
+                        if (device != null) host = device
+                        val reason = when {
+                            virtualCableUnplugSeen ->
+                                "Windows sent Virtual Cable Unplug"
+                            duration > 0L ->
+                                "HID link dropped after " + duration + " ms"
+                            else ->
+                                "HID link disconnected before the connected state was confirmed"
+                        }
+                        virtualCableUnplugSeen = false
+                        Log.w(TAG, reason + "; androidRegistered=" + registered +
+                            "; peer=" + peer)
+                        listener.onStatus(
+                            reason + "; Android registration is " +
+                                (if (registered) "still active" else "no longer active") +
+                                ". Tap Pair / Retry to reconnect."
+                        )
                     }
                 }
             }
@@ -289,21 +316,59 @@ class HidGamepad(
             if (attempt != attemptId) return
             val hid = hidDevice ?: return
             val requestedId = id.toInt() and 0xFF
+            Log.i(TAG, "GET_REPORT peer=" + (device?.let { safeName(it) } ?: "unknown") +
+                " type=" + (type.toInt() and 0xFF) +
+                " id=" + requestedId +
+                " requestedBufferSize=" + bufferSize +
+                " descriptorDataLength=" + GamepadReport.LENGTH)
             try {
                 if (type == BluetoothHidDevice.REPORT_TYPE_INPUT &&
                     (requestedId == 0 || requestedId == GamepadReport.REPORT_ID)
                 ) {
-                    hid.replyReport(device, type, GamepadReport.REPORT_ID.toByte(), latestReport.copyOf())
+                    // Android's API contract requires a response at least as large as
+                    // the host-requested buffer. The report descriptor still defines
+                    // the meaningful first GamepadReport.LENGTH bytes; pad any extra
+                    // response bytes with zeroes for a larger control-transfer request.
+                    val responseLength = maxOf(GamepadReport.LENGTH, bufferSize)
+                    if (responseLength > MAX_GET_REPORT_BUFFER) {
+                        Log.e(TAG, "GET_REPORT requested an unreasonable buffer size=" + responseLength)
+                        return
+                    }
+                    val response = ByteArray(responseLength)
+                    latestReport.copyInto(response, endIndex = minOf(latestReport.size, response.size))
+                    val accepted = hid.replyReport(
+                        device, type, GamepadReport.REPORT_ID.toByte(), response
+                    )
+                    Log.i(TAG, "GET_REPORT reply accepted=" + accepted +
+                        " responseLength=" + response.size)
+                    if (!accepted) {
+                        listener.onStatus("Windows requested controller data, but Android rejected the HID report reply")
+                    }
                 } else {
-                    hid.reportError(device, BluetoothHidDevice.ERROR_RSP_UNSUPPORTED_REQ)
+                    Log.w(TAG, "Unsupported GET_REPORT type/id: type=" +
+                        (type.toInt() and 0xFF) + " id=" + requestedId)
                 }
             } catch (e: SecurityException) {
-                Log.w(TAG, "GET_REPORT reply denied", e)
+                Log.e(TAG, "GET_REPORT reply denied", e)
+            } catch (e: RuntimeException) {
+                Log.e(TAG, "GET_REPORT reply failed", e)
             }
+        }
+
+        override fun onSetProtocol(device: BluetoothDevice?, protocol: Byte) {
+            if (attempt != attemptId) return
+            val mode = protocol.toInt() and 0xFF
+            Log.i(TAG, "SET_PROTOCOL peer=" + (device?.let { safeName(it) } ?: "unknown") +
+                " protocol=" + mode +
+                " (0=boot, 1=report); gamepad descriptor uses report protocol")
         }
 
         override fun onSetReport(device: BluetoothDevice?, type: Byte, id: Byte, data: ByteArray?) {
             if (attempt != attemptId) return
+            Log.i(TAG, "SET_REPORT peer=" + (device?.let { safeName(it) } ?: "unknown") +
+                " type=" + (type.toInt() and 0xFF) +
+                " id=" + (id.toInt() and 0xFF) +
+                " length=" + (data?.size ?: 0))
             try {
                 hidDevice?.reportError(device, BluetoothHidDevice.ERROR_RSP_UNSUPPORTED_REQ)
             } catch (e: SecurityException) {
@@ -314,10 +379,17 @@ class HidGamepad(
         override fun onVirtualCableUnplug(device: BluetoothDevice?) {
             if (attempt != attemptId) return
             if (device == null || device == host) {
-                host = null
+                virtualCableUnplugSeen = true
                 connected = false
+                connectedAtElapsedMs = 0L
                 lastReport = null
-                listener.onStatus("Windows removed this controller — remove its pairing and pair again")
+                if (device != null) host = device
+                Log.e(TAG, "Virtual Cable Unplug received from " +
+                    (device?.let { safeName(it) } ?: "unknown Windows host"))
+                listener.onStatus(
+                    "Windows sent HID Virtual Cable Unplug. The PC removed the controller profile; " +
+                        "remove its saved PocketPad pairing and pair it again."
+                )
             }
         }
     }
@@ -327,6 +399,8 @@ class HidGamepad(
         host?.let { connectionPrefs.edit().putString(KEY_LAST_HOST, it.address).apply() }
         pendingConnect = null
         connected = true
+        connectedAtElapsedMs = SystemClock.elapsedRealtime()
+        virtualCableUnplugSeen = false
         lastReport = null
         retries = 0
         reportFailureShown = false
