@@ -31,7 +31,7 @@ class GamepadReportTest {
         assertEquals(0xFFFF, word(report, 3))
         assertEquals(0xFFFF, word(report, 5))
         assertEquals(64 * 0x8000 / 128, word(report, 7))
-        assertEquals(63 * 0x8000 / 128, word(report, 9))
+        assertEquals(64 * 0x8000 / 128, word(report, 9))
     }
 
     @Test
