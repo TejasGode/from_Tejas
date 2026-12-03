@@ -11,8 +11,8 @@ android {
         applicationId = "com.tejas.pocketpadtest"
         minSdk = 28
         targetSdk = 35
-        versionCode = 7
-        versionName = "1.0.6-ble-hogp-inputfix"
+        versionCode = 8
+        versionName = "1.0.7-ble-windows-gamepad"
     }
 
     buildTypes {
