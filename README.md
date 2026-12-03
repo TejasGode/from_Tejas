@@ -1,34 +1,40 @@
 # PocketPad
 
-Turn your Android phone into a wireless generic HID gamepad for a PC. This test build corrects the Windows-standard stick and trigger axis mapping.
-PocketPad makes the phone advertise itself as a standard Bluetooth HID gamepad, so the
-PC sees a controller with **nothing installed on the PC** — no receiver, no driver, no
-companion app.
+Turn an Android phone into a Bluetooth LE gamepad for Windows using the standard
+**HID over GATT Profile (HOGP)**. The phone advertises a HID service; Windows pairs
+with it and uses its built-in Bluetooth LE HID driver. No Windows receiver application
+or third-party driver is required for generic HID input.
 
-> Test build: app ID `com.tejas.pocketpadtest`; the launcher and Bluetooth names include “HID Fix” so it can be installed beside the original PocketPad.
+This BLE transport does not call Android's Classic Bluetooth
+`BluetoothHidDevice.registerApp()`, which can fail to complete registration on some
+Android firmware.
+
+> Test build: Android application ID `com.tejas.pocketpadtest`. Bluetooth LE device
+> name: **PocketPad BLE Gamepad**.
 
 ## Requirements
 
-- Android 9+ (API 28) with the Bluetooth HID **Device** profile enabled.
-  Realme/OPPO firmware sometimes disables it — check with the free
-  *Bluetooth HID Profile Tester* app before installing.
-- A PC with Bluetooth.
-- For best game compatibility, launch games through **Steam** (Steam Input maps the
-  generic HID gamepad). Most SDL2 games and emulators also work directly. Some
-  XInput-only titles may not see a generic HID pad without Steam.
+- Android 9+ (API 28+) with Bluetooth LE peripheral advertising and GATT server support.
+- Windows 8 or later with Bluetooth LE; Windows 11 includes HOGP support.
+- Grant **Nearby devices** permission when asked.
+- Keep PocketPad open while pairing and playing. The foreground service keeps the
+  GATT HID service and BLE advertising alive.
 
-## Install
+## Connect to Windows
 
-1. Download `app-debug.apk` from the repo's **Releases** (or the latest Actions run).
-2. Sideload it onto the phone and open **PocketPad**.
-3. Grant the Bluetooth permissions when asked.
-4. On the PC: **Settings → Bluetooth & devices → Add device → Bluetooth**, then pick
-   your phone's Bluetooth name. (Tap **Pair** first so the phone is discoverable.)
-   The gamepad itself is described to Windows as **PocketPad**.
-5. The status bar should read **Connected**. Play.
+1. Uninstall older PocketPad test builds and remove the old **PocketPad Controller**
+   or phone pairing from Windows Bluetooth settings. This build uses BLE HOGP instead
+   of the previous Classic Bluetooth HID profile.
+2. Install the v6 APK and open PocketPad. Grant Nearby devices permission.
+3. The status should say **PocketPad BLE Gamepad is discoverable**.
+4. On Windows, open **Settings → Bluetooth & devices → Add device → Bluetooth**.
+5. Select **PocketPad BLE Gamepad**. Accept the pairing prompt on the phone/PC if shown.
+6. Wait for PocketPad to show **Connected to Windows — BLE HID controller is ready**.
+7. Press `Win + R`, enter `joy.cpl`, select the gamepad, and open **Properties → Test**.
 
-Keep the app in the foreground; the ongoing notification keeps the controller
-registered.
+The phone is the BLE peripheral and Windows is the central. Windows initiates the
+connection and bonding; PocketPad does not open the old Classic Bluetooth discoverable
+dialog.
 
 ## Controls
 
@@ -38,70 +44,73 @@ registered.
 | D-pad | Hat switch |
 | A/B/X/Y or ✕/○/□/△ | Face buttons |
 | LB/RB or L1/R1 | Shoulders |
-| LT/RT or L2/R2 | Analog triggers (press lower for more travel) |
+| LT/RT or L2/R2 | Combined centered Z trigger axis |
 | View/Share, Menu/Options | Back / Start |
 | Guide/PS | Guide / PS |
 | Xbox / PS button (top bar) | Switch skin |
 
+The BLE HID Report Map contains 16 buttons, a hat switch, four 8-bit stick axes and one
+16-bit combined LT/RT Z axis. The report is sent through the HOGP Input Report
+characteristic after Windows enables its notification descriptor.
+
 ## Build
 
-Nothing needs to be installed locally: the Android SDK lives in the container/CI.
+Nothing needs to be installed locally: the Android SDK lives in GitHub Actions.
 
 ### GitHub Codespaces
 
-Open the repo in a Codespace. The devcontainer installs JDK 17, Gradle 8.9, and the
-Android SDK (command-line tools, platform 35, build-tools 35). Then:
+Open the repository in a Codespace, then:
 
 ```bash
+gradle testDebugUnitTest
 gradle assembleDebug
 # app/build/outputs/apk/debug/app-debug.apk
 ```
 
 ### GitHub Actions
 
-Every push/PR runs unit tests and builds the APK. Push a tag to attach the APK to a
-release:
+The PocketPad BLE HOGP branch runs descriptor/report unit tests and builds the APK.
 
-```bash
-git tag v1.0.0
-git push origin v1.0.0
-```
+## Compatibility notes
 
-## Limitations
-
-- **Generic HID identity.** Without root the phone cannot report Microsoft/Sony USB
-  IDs, so the PC shows a generic HID gamepad rather than a literal Xbox/DualShock.
-- **Trigger trade-off.** Standard Windows gamepad mapping combines LT and RT in the
-  centered Z axis (LT positive, RT negative). Equal trigger values therefore read as neutral.
-- **No WiFi.** A standard gamepad cannot be delivered over WiFi without a PC-side
-  receiver, which the project intentionally avoids.
-- **HID Device profile must exist in firmware.** If the tester app fails on your
-  phone, no app-level workaround exists without root.
+- **Generic HID, not native XInput.** Windows receives a standard Bluetooth LE HID
+  gamepad. Steam Input, SDL-based games and emulators commonly support generic HID.
+  Some games that accept only XInput may need Steam Input or another compatible
+  translation layer.
+- **Trigger trade-off.** The gamepad uses one centered Z axis for LT minus RT, matching
+  the selected Windows-compatible generic gamepad mapping. Pressing both equally
+  returns the axis to center.
+- **Hardware support matters.** Android must expose BLE peripheral advertising and
+  GATT server support. PocketPad reports a capability error instead of pretending to
+  connect if the phone Bluetooth chipset/firmware does not provide these features.
+- **No Wi-Fi receiver.** This build uses Bluetooth LE directly; it does not need a
+  Windows companion application.
 
 ## Troubleshooting
 
-- **Your phone doesn't appear in the PC's Bluetooth list** — tap **Pair** in the app
-  first; keep the app open. Remove any old pairing on both sides and retry.
-- **Connected but games ignore it** — use Steam Input, or check the pad in Windows
-  `joy.cpl` / `Game Controllers`.
-- **Drops when switching apps** — PocketPad uses a foreground service; make sure the
-  ongoing notification is present and battery optimization is not killing the app.
-- **Connects briefly, then disconnects** — remove the old PocketPad device from Windows Bluetooth settings and forget the PC on the phone, then restart Bluetooth on both sides and pair again. Windows must discover the current report descriptor rather than reuse the earlier test pairing. Keep the phone app open during pairing and close any other app that registers as a Bluetooth HID device.
-- **"Bluetooth HID not supported"** — the phone firmware lacks the HID Device profile.
+- **PocketPad BLE Gamepad does not appear on Windows:** confirm Bluetooth is on,
+  Nearby devices permission is granted, and PocketPad says it is advertising. Remove
+  stale Classic PocketPad pairings from Windows before scanning again.
+- **Windows pairs but the controller is not ready:** keep PocketPad in the foreground
+  and wait for Windows to complete HID service discovery and enable input notifications.
+- **Connected but games ignore it:** verify it in `joy.cpl`; then try Steam Input.
+- **Connection drops:** keep the ongoing PocketPad notification present and disable
+  battery optimization for PocketPad while testing.
 
 ## Project layout
 
 ```
 app/src/main/java/com/pocketpad/app/
-  MainActivity.kt          UI, permissions, status
-  ControllerHub.kt         service <-> UI link
-  hid/                     HID descriptor, report encoder, Bluetooth registration
-  input/                   pure gamepad state + button map
-  service/HidService.kt    foreground service owning the HID registration
-  ui/                      custom multitouch pad view + skins
-app/src/test/              JVM unit tests
-.devcontainer/             Codespaces image with the Android SDK
-.github/workflows/         CI build + release
+  MainActivity.kt          Gamepad UI, permissions, pairing guidance
+  ControllerHub.kt         Service <-> UI bridge
+  hid/BleHidDescriptor.kt  BLE HID Report Map
+  hid/BleHidPeripheral.kt  HOGP GATT server, bonding, advertising, reports
+  hid/GamepadReport.kt    Gamepad-state encoder
+  input/                   Pure gamepad state + button map
+  service/HidService.kt    Foreground BLE peripheral service
+  ui/                      Multitouch pad view + skins
+app/src/test/              JVM report/descriptor tests
+.github/workflows/         CI test and APK build
 ```
 
 ## License
