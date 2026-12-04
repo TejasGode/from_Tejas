@@ -54,6 +54,8 @@ class MainActivity : Activity() {
 
         gamepadView = findViewById(R.id.gamepadView)
         statusText = findViewById(R.id.statusText)
+        findViewById<TextView>(R.id.xinputExperimentalWarning).visibility =
+            if (BuildConfig.XINPUT_EXPERIMENTAL) View.VISIBLE else View.GONE
         skinButton = findViewById(R.id.skinButton)
         customizeButton = findViewById(R.id.customizeButton)
         val pairButton = findViewById<Button>(R.id.pairButton)
