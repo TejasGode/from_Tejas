@@ -84,6 +84,8 @@ After changing to this profile, remove the previous PocketPad pairing from Windo
 
 The experimental app displays live diagnostics: touch-event count and exact 16-byte XInput input report, plus BLE peers, notification subscription state, and submitted/delivered/failed notification counts. Use this to locate the failing layer.
 
+HOGP discovery detail: Report Reference descriptors (UUID `0x2908`) expose only report ID/type metadata and are readable without link encryption so Windows can enumerate the HID report table before pairing completes. The actual HID Report characteristics remain encrypted. This avoids an enumeration failure caused by an encrypted-only Report Reference descriptor.
+
 Windows driver binding, `XInputGetState`, controller hot-reconnect and game input still require validation on a physical Windows PC. The reference project documents Series X PID `0x0B13` for native XInput on supported Windows 11 22H2+ builds; older Windows versions or host configurations may expose generic HID instead. A passing unit test or APK build does **not** prove that Windows selected the XInput driver or that a particular game will accept it. The experimental profile accepts the host's rumble output report but does not yet translate rumble to phone vibration.
 
 ## Build Android APK
