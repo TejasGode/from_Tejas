@@ -1,7 +1,7 @@
 name: PocketPad HID Fix Test Build
 on:
   push:
-    branches: [ pocketpad-windows-connect-v4, pocketpad-hid-stability-v5, pocketpad-hogp-ble-v6, pocketpad-hogp-ble-v7-report-stream-fix, pocketpad-hogp-ble-v8-windows-gamepad-layout, pocketpad-seamless-windows-gamepad ]
+    branches: [ pocketpad-android-only-xinput-experimental ]
   workflow_dispatch:
 permissions:
   contents: read
@@ -30,13 +30,21 @@ jobs:
         with:
           gradle-version: '8.9'
           cache-read-only: false
-      - name: Run unit tests
-        run: gradle --no-daemon testDebugUnitTest
-      - name: Build debug APK
-        run: gradle --no-daemon assembleDebug
+      - name: Run generic and XInput protocol unit tests
+        run: |
+          gradle --no-daemon testGenericDebugUnitTest testXinputExperimentalDebugUnitTest
+      - name: Build generic and XInput experimental APKs
+        run: |
+          gradle --no-daemon assembleGenericDebug assembleXinputExperimentalDebug
       - uses: actions/upload-artifact@v4
         with:
-          name: pocketpad-hid-fix-debug-apk
-          path: app/build/outputs/apk/debug/app-debug.apk
+          name: pocketpad-generic-debug-apk
+          path: app/build/outputs/apk/generic/debug/app-generic-debug.apk
+          if-no-files-found: error
+          retention-days: 14
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pocketpad-xinput-experimental-debug-apk
+          path: app/build/outputs/apk/xinputExperimental/debug/app-xinputExperimental-debug.apk
           if-no-files-found: error
           retention-days: 14
