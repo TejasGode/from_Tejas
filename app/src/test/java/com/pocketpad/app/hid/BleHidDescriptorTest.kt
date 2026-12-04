@@ -5,7 +5,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** Checks both the HID parser structure and exact Windows gamepad usage layout. */
+/** Checks both the HID parser structure and the independent gamepad trigger axes. */
 class BleHidDescriptorTest {
     private data class Item(val type: Int, val tag: Int, val value: Int)
 
@@ -50,17 +50,20 @@ class BleHidDescriptorTest {
     }
 
     @Test
-    fun axesMatchWindowsDefaultGamepadMappingExactly() {
+    fun axesDeclareFourSticksAndTwoIndependentTriggers() {
         val bytes = BleHidDescriptor.reportMap().map { it.toInt() and 0xFF }
-        val usages = listOf(0x30, 0x31, 0x33, 0x34, 0x32)
+        val usages = listOf(0x30, 0x31, 0x33, 0x34, 0x32, 0x35)
         for (usage in usages) {
-            assertTrue(bytes.windowed(2).any { it == listOf(0x09, usage) })
+            assertTrue("Missing Generic Desktop usage 0x%02X".format(usage),
+                bytes.windowed(2).any { it == listOf(0x09, usage) })
         }
-        assertFalse(bytes.windowed(2).any { it == listOf(0x09, 0x35) }) // no Rz trigger axis
         assertTrue(bytes.windowed(6).any {
             it == listOf(0x75, 0x08, 0x95, 0x04, 0x81, 0x02)
         })
         assertTrue(bytes.windowed(6).any {
+            it == listOf(0x75, 0x08, 0x95, 0x02, 0x81, 0x02)
+        })
+        assertFalse(bytes.windowed(6).any {
             it == listOf(0x75, 0x10, 0x95, 0x01, 0x81, 0x02)
         })
     }
