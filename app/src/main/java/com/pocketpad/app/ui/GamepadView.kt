@@ -528,7 +528,8 @@ class GamepadView @JvmOverloads constructor(
         for (i in 0 until 4) {
             val cx = faceX(i)
             val cy = faceY(i)
-            val pressed = state.buttons[i]
+            // Pressed feedback must use the same position-to-button map as touch input.
+            val pressed = state.buttons[ControllerButtonMap.faceButton(i)]
 
             if (skin == Skin.XBOX) {
                 fillPaint.color = skin.faceColors[i]
@@ -679,17 +680,20 @@ class GamepadView @JvmOverloads constructor(
 
     private fun updateSkinLayout() {
         if (widthPx <= 0f || heightPx <= 0f) return
-        // Sticks sit lower and further in, so thumbs rest on them and nothing overlaps the
-        // face buttons. PlayStation: d-pad top-left, left stick bottom. Xbox: swapped.
+        // Use physical controller geometry rather than swapping only vertical positions.
+        // EvoFox/Xbox: stick is upper-left and nearer the centre; D-pad is lower-left.
+        // PlayStation: D-pad is upper-left; stick is lower-left and nearer the centre.
+        val sideControls = ControllerLayoutSpec.forSkin(skin)
+        baseLeftStick.set(
+            widthPx * sideControls.leftStickX,
+            heightPx * sideControls.leftStickY
+        )
+        baseDpad.set(
+            widthPx * sideControls.dpadX,
+            heightPx * sideControls.dpadY
+        )
         val topRow = heightPx * 0.38f
         val bottomRow = heightPx * 0.73f
-        if (skin == Skin.PLAYSTATION) {
-            baseDpad.set(widthPx * 0.14f, topRow)
-            baseLeftStick.set(widthPx * 0.33f, bottomRow)
-        } else {
-            baseLeftStick.set(widthPx * 0.14f, topRow)
-            baseDpad.set(widthPx * 0.33f, bottomRow)
-        }
         baseFace.set(widthPx * 0.86f, topRow)
         baseRightStick.set(widthPx * 0.67f, bottomRow)
         applyPosition(ControlId.LEFT_STICK, baseLeftStick, leftStick)
