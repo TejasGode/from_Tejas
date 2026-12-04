@@ -35,6 +35,28 @@ The Android app exposes a standard generic HID gamepad. The optional Windows Com
 
 The 9-byte input report carries 16 button bits, one hat plus padding, four 8-bit stick axes, and two independent 8-bit trigger axes. LT and RT can be pressed at the same time without losing one another.
 
+## Standard controller button mapping
+
+The on-screen layout follows controller geometry and maps to one consistent XInput logical layout in both skins:
+
+| Physical position | Xbox skin | PlayStation skin | XInput output |
+| --- | --- | --- | --- |
+| Face bottom | A | Cross (✕) | A |
+| Face right | B | Circle (○) | B |
+| Face left | X | Square (□) | X |
+| Face top | Y | Triangle (△) | Y |
+| Left shoulder / trigger | LB / LT | L1 / L2 | Left shoulder / left trigger |
+| Right shoulder / trigger | RB / RT | R1 / R2 | Right shoulder / right trigger |
+| Center left | View | Share | Back |
+| Center right | Menu | Options | Start |
+| Center home | Xbox | PS | Guide |
+| Left/right stick press | L3 / R3 | L3 / R3 | Left/right thumb click |
+| D-pad | 8 directions | 8 directions | 8-way hat |
+
+The PlayStation skin changes the labels and the left-side D-pad/stick positions. It does not switch the Bluetooth device into a native PlayStation protocol: the XInput experimental build still sends Xbox-compatible logical controls, which is the compatibility path for Windows XInput games.
+
+Stick direction convention: screen X increases to the right and screen Y increases downward. Before encoding, Y is inverted once so the Windows XInput API receives positive X to the right and positive Y upward. Both sticks use the same convention. Triggers remain independent analog axes.
+
 ## Windows Companion
 
 Source: `windows/PocketPad.WindowsCompanion`
