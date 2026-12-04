@@ -9,20 +9,15 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class GamepadReportTest {
-    private fun word(report: ByteArray, offset: Int): Int =
-        (report[offset].toInt() and 0xFF) or
-            ((report[offset + 1].toInt() and 0xFF) shl 8)
-
     @Test
-    fun neutralStateUsesNineByteWindowsGamepadReport() {
+    fun neutralStateUsesNineByteGamepadReportWithIndependentTriggers() {
         val report = GamepadReport.encode(GamepadState())
         assertEquals(BleHidDescriptor.REPORT_LENGTH, report.size)
         assertArrayEquals(
             byteArrayOf(0, 0, 8, 128.toByte(), 128.toByte(),
-                128.toByte(), 128.toByte(), 0, 128.toByte()),
+                128.toByte(), 128.toByte(), 0, 0),
             report
         )
-        assertEquals(0x8000, word(report, 7))
     }
 
     @Test
@@ -53,36 +48,35 @@ class GamepadReportTest {
             rightY = 0
         }
         val report = GamepadReport.encode(state)
-        assertEquals(0, report[3].toInt() and 0xFF)       // X
-        assertEquals(0, report[4].toInt() and 0xFF)       // inverted Y
-        assertEquals(255, report[5].toInt() and 0xFF)     // Rx
-        assertEquals(255, report[6].toInt() and 0xFF)     // inverted Ry
+        assertEquals(0, report[3].toInt() and 0xFF)
+        assertEquals(0, report[4].toInt() and 0xFF)
+        assertEquals(255, report[5].toInt() and 0xFF)
+        assertEquals(255, report[6].toInt() and 0xFF)
     }
 
     @Test
-    fun triggerValuesCombineOnCenteredSixteenBitZAxis() {
+    fun triggersAreIndependentAndCanBePressedTogether() {
         val state = GamepadState()
-        assertEquals(0x8000, word(GamepadReport.encode(state), 7))
+        var report = GamepadReport.encode(state)
+        assertEquals(0, report[7].toInt() and 0xFF)
+        assertEquals(0, report[8].toInt() and 0xFF)
 
         state.leftTrigger = 64
-        state.rightTrigger = 0
-        assertEquals(0xC000, word(GamepadReport.encode(state), 7))
+        report = GamepadReport.encode(state)
+        assertEquals(64, report[7].toInt() and 0xFF)
+        assertEquals(0, report[8].toInt() and 0xFF)
 
         state.leftTrigger = 0
-        state.rightTrigger = 64
-        assertEquals(0x4000, word(GamepadReport.encode(state), 7))
-
-        state.leftTrigger = 255
-        state.rightTrigger = 0
-        assertEquals(0xFFFF, word(GamepadReport.encode(state), 7))
-
-        state.leftTrigger = 0
-        state.rightTrigger = 255
-        assertEquals(0x0000, word(GamepadReport.encode(state), 7))
+        state.rightTrigger = 127
+        report = GamepadReport.encode(state)
+        assertEquals(0, report[7].toInt() and 0xFF)
+        assertEquals(127, report[8].toInt() and 0xFF)
 
         state.leftTrigger = 255
         state.rightTrigger = 255
-        assertEquals(0x8000, word(GamepadReport.encode(state), 7))
+        report = GamepadReport.encode(state)
+        assertEquals(255, report[7].toInt() and 0xFF)
+        assertEquals(255, report[8].toInt() and 0xFF)
     }
 
     @Test
@@ -110,7 +104,8 @@ class GamepadReportTest {
         assertEquals(0, report[4].toInt() and 0xFF)
         assertEquals(255, report[5].toInt() and 0xFF)
         assertEquals(255, report[6].toInt() and 0xFF)
-        assertEquals(0x0000, word(report, 7))
+        assertEquals(0, report[7].toInt() and 0xFF)
+        assertEquals(255, report[8].toInt() and 0xFF)
     }
 
     @Test
