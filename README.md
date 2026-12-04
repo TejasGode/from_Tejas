@@ -1,116 +1,88 @@
 # PocketPad
 
-Turn an Android phone into a Bluetooth LE gamepad for Windows using the standard
-**HID over GATT Profile (HOGP)**. The phone advertises a HID service; Windows pairs
-with it and uses its built-in Bluetooth LE HID driver. No Windows receiver application
-or third-party driver is required for generic HID input.
+Turn an Android phone into a wireless PC gamepad over Bluetooth LE HID-over-GATT (HOGP).
 
-This BLE transport does not call Android's Classic Bluetooth
-`BluetoothHidDevice.registerApp()`, which can fail to complete registration on some
-Android firmware.
+The Android app exposes a standard generic HID gamepad. The optional Windows Companion reads this physical gamepad and exposes a virtual XInput-compatible gamepad for titles that do not consume generic HID/DirectInput devices. This keeps the Bluetooth transport separate from game compatibility.
 
-> Test build: Android application ID `com.tejas.pocketpadtest`. Bluetooth LE device
-> name: **PocketPad BLE Gamepad**.
+> Test build: Android application ID `com.tejas.pocketpadtest`. Bluetooth LE device name: **PocketPad BLE Gamepad**.
 
-## Requirements
+## Current architecture
 
-- Android 9+ (API 28+) with Bluetooth LE peripheral advertising and GATT server support.
-- Windows 8 or later with Bluetooth LE; Windows 11 includes HOGP support.
-- Grant **Nearby devices** permission when asked.
-- Keep PocketPad open while pairing and playing. The foreground service keeps the
-  GATT HID service and BLE advertising alive.
+- Android: HOGP peripheral using the phone's BLE GATT server.
+- Windows without the Companion: standard generic HID gamepad, tested with `joy.cpl`.
+- Windows with the Companion: DirectInput input is translated to a virtual XInput gamepad. The Companion detects PocketPad by its HID product name and maps the standard controls automatically.
+- The Companion requires a one-time elevated driver installation to create the virtual gamepad. After setup, it can reconnect automatically when PocketPad pairs.
 
 ## Connect to Windows
 
-1. Uninstall older PocketPad test builds and remove the old **PocketPad Controller**
-   or phone pairing from Windows Bluetooth settings. This build uses BLE HOGP instead
-   of the previous Classic Bluetooth HID profile.
-2. Install the latest v8 APK and open PocketPad. Grant Nearby devices permission.
-3. The status should say **PocketPad BLE Gamepad is discoverable**.
-4. On Windows, open **Settings → Bluetooth & devices → Add device → Bluetooth**.
-5. Select **PocketPad BLE Gamepad**. Accept the pairing prompt on the phone/PC if shown.
-6. Wait for PocketPad to show **Connected to Windows — BLE HID controller is ready**.
-7. Press `Win + R`, enter `joy.cpl`, select the gamepad, and open **Properties → Test**.
-
-The phone is the BLE peripheral and Windows is the central. Windows initiates the
-connection and bonding; PocketPad does not open the old Classic Bluetooth discoverable
-dialog.
+1. Install the PocketPad APK and grant Nearby devices permission.
+2. Open PocketPad and wait for **PocketPad BLE Gamepad is discoverable**.
+3. In Windows, open **Settings → Bluetooth & devices → Add device → Bluetooth**.
+4. Select **PocketPad BLE Gamepad** and complete pairing.
+5. For raw HID testing, open `joy.cpl` and test buttons, sticks, D-pad and both triggers.
 
 ## Controls
 
 | Phone control | Gamepad |
 | --- | --- |
-| Left stick / right stick | Analog sticks (tap a stick for L3/R3) |
-| D-pad | Hat switch |
-| A/B/X/Y or ✕/○/□/△ | Face buttons |
-| LB/RB or L1/R1 | Shoulders |
-| LT/RT or L2/R2 | Combined centered Z trigger axis |
+| Left stick / right stick | X/Y and Rx/Ry analog axes |
+| D-pad | 8-way hat switch |
+| A/B/X/Y | Face buttons |
+| LB/RB | Shoulder buttons |
+| LT/RT | Independent Z and Rz analog axes |
 | View/Share, Menu/Options | Back / Start |
-| Guide/PS | Guide / PS |
-| Xbox / PS button (top bar) | Switch skin |
+| Stick taps | L3 / R3 |
 
-The BLE HID Report Map follows Microsoft's documented default gamepad usage order: 16 buttons, a hat switch, X/Y for the left stick, Rx/Ry for the right stick, and one 16-bit combined LT/RT Z axis. Touch-to-axis, D-pad, trigger, report-layout and notification-queue logic are covered by JVM unit tests. The report is sent through the HOGP Input Report
-characteristic after Windows enables its notification descriptor.
+The 9-byte input report carries 16 button bits, one hat plus padding, four 8-bit stick axes, and two independent 8-bit trigger axes. LT and RT can be pressed at the same time without losing one another.
 
-## Build
+## Windows Companion
 
-Nothing needs to be installed locally: the Android SDK lives in GitHub Actions.
+Source: `windows/PocketPad.WindowsCompanion`
 
-### GitHub Codespaces
+The companion polls the paired generic HID gamepad through DirectInput and submits a normalized state to a virtual XInput gamepad. It is intended to run in the background and reconnect when the physical PocketPad device reappears.
 
-Open the repository in a Codespace, then:
+The first Windows test build is a development build. It requires administrator rights for the one-time virtual-controller driver setup. A completed CI build proves that the companion compiles; actual Bluetooth hot-plug, Windows driver binding and gameplay must still be checked on a physical PC.
+
+## Build Android APK
+
+Run through GitHub Actions or with Gradle installed:
 
 ```bash
 gradle testDebugUnitTest
 gradle assembleDebug
-# app/build/outputs/apk/debug/app-debug.apk
 ```
 
-### GitHub Actions
+## Build Windows Companion
 
-The PocketPad BLE HOGP validation branch runs touch-mapping, report-encoding, HID-descriptor and BLE notification-queue unit tests before assembling the APK.
+The companion uses .NET 10, SharpDX DirectInput for the physical HID source, and the MIT-licensed HIDMaestro SDK for the virtual controller backend. The CI workflow downloads the official HIDMaestro release DLL and builds a self-contained Windows x64 executable.
+
+```powershell
+cd windows/PocketPad.WindowsCompanion
+.\download-hidmaestro.ps1
+dotnet publish -c Release -r win-x64
+```
 
 ## Compatibility notes
 
-- **Generic HID, not native XInput.** Windows receives a standard Bluetooth LE HID
-  gamepad. Steam Input, SDL-based games and emulators commonly support generic HID.
-  Some games that accept only XInput may need Steam Input or another compatible
-  translation layer.
-- **Trigger trade-off.** The gamepad uses one centered Z axis for LT minus RT, matching
-  the selected Windows-compatible generic gamepad mapping. Pressing both equally
-  returns the axis to center.
-- **Hardware support matters.** Android must expose BLE peripheral advertising and
-  GATT server support. PocketPad reports a capability error instead of pretending to
-  connect if the phone Bluetooth chipset/firmware does not provide these features.
-- **No Wi-Fi receiver.** This build uses Bluetooth LE directly; it does not need a
-  Windows companion application.
-
-## Troubleshooting
-
-- **PocketPad BLE Gamepad does not appear on Windows:** confirm Bluetooth is on,
-  Nearby devices permission is granted, and PocketPad says it is advertising. Remove
-  stale Classic PocketPad pairings from Windows before scanning again.
-- **Windows pairs but the controller is not ready:** keep PocketPad in the foreground
-  and wait for Windows to complete HID service discovery and enable input notifications.
-- **Connected but games ignore it:** verify it in `joy.cpl`; then try Steam Input.
-- **Connection drops:** keep the ongoing PocketPad notification present and disable
-  battery optimization for PocketPad while testing.
+- Generic HID/DirectInput is suitable for games that consume generic controllers.
+- XInput translation provides a broad compatibility path for games designed around XInput controllers. It does not guarantee support in games that do not accept controllers, games with strict anti-cheat policies, or games that block virtual devices.
+- The Android HOGP link remains useful on its own and does not require the Windows Companion for raw HID applications.
+- First Windows setup requires an administrator approval for the virtual-controller driver. No per-game mappings are intended.
 
 ## Project layout
 
 ```
 app/src/main/java/com/pocketpad/app/
-  MainActivity.kt          Gamepad UI, permissions, pairing guidance
-  ControllerHub.kt         Service <-> UI bridge
-  hid/BleHidDescriptor.kt  BLE HID Report Map
-  hid/BleHidPeripheral.kt  HOGP GATT server, bonding, advertising, reports
-  hid/GamepadReport.kt     Gamepad-state encoder
-  hid/HidReportNotificationQueue.kt  Peer-aware BLE notification queue
-  input/                  Pure state, buttons + touch-to-axis mapper
-  service/HidService.kt    Foreground BLE peripheral service
-  ui/                      Multitouch pad view + skins
-app/src/test/              JVM report/descriptor tests
-.github/workflows/         CI test and APK build
+  hid/                      BLE HOGP GATT server + report descriptor/encoder
+  input/                    Input state and touch-to-axis mapping
+  service/                  Foreground BLE peripheral service
+  ui/                       Multi-touch controller surface
+windows/PocketPad.WindowsCompanion/
+  Program.cs                Windows Companion entry point
+  ControllerBridge.cs       DirectInput -> virtual XInput bridge
+  StateMapper.cs            HID axes/buttons/hat to XInput state mapping
+app/src/test/               JVM report/descriptor and mapping tests
+.github/workflows/          Android CI and Windows Companion CI
 ```
 
 ## License
