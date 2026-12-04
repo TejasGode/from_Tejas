@@ -731,7 +731,7 @@ class BleHidPeripheral(
     private fun devicePnpId(): ByteArray =
         if (xinputExperimental) {
             // Experimental Windows Xbox driver interoperability test identity.
-            byteArrayOf(0x02, 0x5E, 0x04, 0x13, 0x0B, 0x10, 0x01)
+            XInputSeriesXDescriptor.pnpId()
         } else {
             byteArrayOf(0x01, 0xFF.toByte(), 0xFF.toByte(), 0x01, 0x00, 0x01, 0x00)
         }
