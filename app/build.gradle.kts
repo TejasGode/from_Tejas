@@ -11,8 +11,28 @@ android {
         applicationId = "com.tejas.pocketpadtest"
         minSdk = 28
         targetSdk = 35
-        versionCode = 9
-        versionName = "1.0.8-ble-pc-bridge"
+        versionCode = 10
+        versionName = "1.0.9"
+    }
+
+    buildFeatures {
+        buildConfig = true
+    }
+
+    flavorDimensions += "controllerProtocol"
+    productFlavors {
+        create("generic") {
+            dimension = "controllerProtocol"
+            buildConfigField("boolean", "XINPUT_EXPERIMENTAL", "false")
+            resValue("string", "app_name", "PocketPad Controller")
+        }
+        create("xinputExperimental") {
+            dimension = "controllerProtocol"
+            applicationIdSuffix = ".xinputtest"
+            versionNameSuffix = "-xinput-experimental"
+            buildConfigField("boolean", "XINPUT_EXPERIMENTAL", "true")
+            resValue("string", "app_name", "PocketPad XInput Experiment")
+        }
     }
 
     buildTypes {
