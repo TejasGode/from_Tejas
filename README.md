@@ -55,6 +55,8 @@ The on-screen layout follows controller geometry and maps to one consistent XInp
 
 The PlayStation skin changes the labels and the left-side D-pad/stick positions. It does not switch the Bluetooth device into a native PlayStation protocol: the XInput experimental build still sends Xbox-compatible logical controls, which is the compatibility path for Windows XInput games.
 
+The Xbox skin follows the EvoFox Elite X / Xbox-style left-side geometry: left stick upper-left but nearer the centre (33% width, 38% height), D-pad lower-left and farther outward (14% width, 73% height). The right stick is lower-right and the ABXY cluster is upper-right. The PlayStation skin keeps the D-pad upper-left and left stick lower-left.
+
 Stick direction convention: screen X increases to the right and screen Y increases downward. Before encoding, Y is inverted once so the Windows XInput API receives positive X to the right and positive Y upward. Both sticks use the same convention. Triggers remain independent analog axes.
 
 ## Windows Companion
