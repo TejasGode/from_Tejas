@@ -39,6 +39,7 @@ import java.util.concurrent.ConcurrentHashMap
 @SuppressLint("MissingPermission")
 class BleHidPeripheral(
     context: Context,
+    private val xinputExperimental: Boolean = false,
     private val statusListener: (String) -> Unit
 ) {
     private val appContext = context.applicationContext
@@ -50,6 +51,7 @@ class BleHidPeripheral(
     private var advertiser: BluetoothLeAdvertiser? = null
     private var gattServer: BluetoothGattServer? = null
     private var inputReportCharacteristic: BluetoothGattCharacteristic? = null
+    private var outputReportCharacteristic: BluetoothGattCharacteristic? = null
     private var originalAdapterName: String? = null
     private var started = false
     private var advertising = false
@@ -63,7 +65,7 @@ class BleHidPeripheral(
     private val bondRequests = ConcurrentHashMap.newKeySet<String>()
 
     @Volatile
-    private var latestReport: ByteArray = GamepadReport.encode(GamepadState())
+    private var latestReport: ByteArray = encodeReport(GamepadState())
 
     private val notificationQueue = HidReportNotificationQueue()
     private var successfulNotificationCount = 0L
@@ -115,7 +117,7 @@ class BleHidPeripheral(
 
             originalAdapterName = bt.name
             try {
-                bt.name = DEVICE_NAME
+                bt.name = if (xinputExperimental) XINPUT_EXPERIMENTAL_DEVICE_NAME else DEVICE_NAME
             } catch (e: SecurityException) {
                 Log.w(TAG, "Could not change the Bluetooth local name", e)
             }
@@ -150,7 +152,7 @@ class BleHidPeripheral(
 
     fun send(state: GamepadState) {
         // Encode immediately so each send captures a consistent point-in-time snapshot.
-        latestReport = GamepadReport.encode(state)
+        latestReport = encodeReport(state)
         handler.post { sendNextReport() }
     }
 
@@ -192,7 +194,7 @@ class BleHidPeripheral(
                 REPORT_MAP,
                 BluetoothGattCharacteristic.PROPERTY_READ,
                 BluetoothGattCharacteristic.PERMISSION_READ_ENCRYPTED,
-                BleHidDescriptor.reportMap()
+                activeReportMap()
             )
         )
         service.addCharacteristic(
@@ -224,12 +226,33 @@ class BleHidPeripheral(
                 REPORT_REFERENCE,
                 BluetoothGattDescriptor.PERMISSION_READ_ENCRYPTED
             ).apply {
-                // Report ID 0, Report Type 1 (Input). The Report Map has no Report ID item.
-                value = byteArrayOf(0x00, 0x01)
+                // HOGP Report Reference: (Report ID, Report Type=Input).
+                value = if (xinputExperimental) byteArrayOf(0x01, 0x01) else byteArrayOf(0x00, 0x01)
             }
         )
         inputReportCharacteristic = inputReport
         service.addCharacteristic(inputReport)
+
+        if (xinputExperimental) {
+            // XInput BLE profile declares Report ID 0x03 as an Output report for rumble.
+            val outputReport = characteristic(
+                REPORT,
+                BluetoothGattCharacteristic.PROPERTY_WRITE or
+                    BluetoothGattCharacteristic.PROPERTY_WRITE_NO_RESPONSE,
+                BluetoothGattCharacteristic.PERMISSION_WRITE_ENCRYPTED,
+                ByteArray(XInputSeriesXDescriptor.OUTPUT_REPORT_LENGTH)
+            )
+            outputReport.addDescriptor(
+                BluetoothGattDescriptor(
+                    REPORT_REFERENCE,
+                    BluetoothGattDescriptor.PERMISSION_READ_ENCRYPTED
+                ).apply {
+                    value = byteArrayOf(0x03, 0x02) // Report ID 3, Output report
+                }
+            )
+            outputReportCharacteristic = outputReport
+            service.addCharacteristic(outputReport)
+        }
 
         return service
     }
@@ -252,7 +275,8 @@ class BleHidPeripheral(
                 MODEL_NUMBER,
                 BluetoothGattCharacteristic.PROPERTY_READ,
                 BluetoothGattCharacteristic.PERMISSION_READ_ENCRYPTED,
-                "BLE Gamepad".toByteArray(Charsets.UTF_8)
+                (if (xinputExperimental) "XInput-compatible experimental profile" else "BLE Gamepad")
+                    .toByteArray(Charsets.UTF_8)
             )
         )
         service.addCharacteristic(
@@ -260,7 +284,7 @@ class BleHidPeripheral(
                 SERIAL_NUMBER,
                 BluetoothGattCharacteristic.PROPERTY_READ,
                 BluetoothGattCharacteristic.PERMISSION_READ_ENCRYPTED,
-                "POCKETPAD-BLE-01".toByteArray(Charsets.UTF_8)
+                deviceSerialNumber().toByteArray(Charsets.UTF_8)
             )
         )
         service.addCharacteristic(
@@ -268,9 +292,7 @@ class BleHidPeripheral(
                 PNP_ID,
                 BluetoothGattCharacteristic.PROPERTY_READ,
                 BluetoothGattCharacteristic.PERMISSION_READ_ENCRYPTED,
-                // Generic development identifier: Bluetooth SIG source, unknown vendor,
-                // product 1, version 1. It does not impersonate an Xbox or another vendor.
-                byteArrayOf(0x01, 0xFF.toByte(), 0xFF.toByte(), 0x01, 0x00, 0x01, 0x00)
+                devicePnpId()
             )
         )
         return service
@@ -451,12 +473,13 @@ class BleHidPeripheral(
         ) {
             val payload = when (characteristic.uuid) {
                 HID_INFORMATION -> HID_INFORMATION_VALUE
-                REPORT_MAP -> BleHidDescriptor.reportMap()
+                REPORT_MAP -> activeReportMap()
                 REPORT -> latestReport
                 MANUFACTURER_NAME -> "PocketPad".toByteArray(Charsets.UTF_8)
-                MODEL_NUMBER -> "BLE Gamepad".toByteArray(Charsets.UTF_8)
-                SERIAL_NUMBER -> "POCKETPAD-BLE-01".toByteArray(Charsets.UTF_8)
-                PNP_ID -> byteArrayOf(0x01, 0xFF.toByte(), 0xFF.toByte(), 0x01, 0x00, 0x01, 0x00)
+                MODEL_NUMBER -> (if (xinputExperimental) "XInput-compatible experimental profile" else "BLE Gamepad")
+                    .toByteArray(Charsets.UTF_8)
+                SERIAL_NUMBER -> deviceSerialNumber().toByteArray(Charsets.UTF_8)
+                PNP_ID -> devicePnpId()
                 BATTERY_LEVEL -> byteArrayOf(100)
                 else -> null
             }
@@ -474,7 +497,7 @@ class BleHidPeripheral(
             descriptor: BluetoothGattDescriptor
         ) {
             val value = when (descriptor.uuid) {
-                REPORT_REFERENCE -> byteArrayOf(0x00, 0x01)
+                REPORT_REFERENCE -> descriptor.value ?: EMPTY
                 CLIENT_CONFIGURATION -> {
                     val address = safeAddress(device)
                     if (descriptor.characteristic.uuid == REPORT && inputNotificationsEnabled.contains(address)) {
@@ -501,11 +524,16 @@ class BleHidPeripheral(
             offset: Int,
             value: ByteArray
         ) {
-            val status = when (characteristic.uuid) {
-                HID_CONTROL_POINT -> {
+            val status = when {
+                characteristic.uuid == HID_CONTROL_POINT -> {
                     characteristic.value = value
-                    // 0 = Suspend, 1 = Exit Suspend. We retain the GATT link in either mode;
-                    // reports resume as soon as the host re-enables notifications.
+                    // 0 = Suspend, 1 = Exit Suspend. We retain the GATT link in either mode.
+                    BluetoothGatt.GATT_SUCCESS
+                }
+                xinputExperimental && characteristic === outputReportCharacteristic -> {
+                    characteristic.value = value.copyOf()
+                    // Accept host rumble output. Phone vibration mapping can be added later.
+                    Log.d(TAG, "Received XInput rumble Output report: ${value.size} bytes")
                     BluetoothGatt.GATT_SUCCESS
                 }
                 else -> BluetoothGatt.GATT_REQUEST_NOT_SUPPORTED
@@ -737,6 +765,7 @@ class BleHidPeripheral(
         gattServer = null
         advertiser = null
         inputReportCharacteristic = null
+        outputReportCharacteristic = null
         serviceBeingAdded = null
         pendingServices.clear()
         connectedDevices.clear()
@@ -762,6 +791,7 @@ class BleHidPeripheral(
     private companion object {
         const val TAG = "PocketPad-BLE-HID"
         const val DEVICE_NAME = "PocketPad BLE Gamepad"
+        const val XINPUT_EXPERIMENTAL_DEVICE_NAME = "PocketPad XInput Experimental"
 
         const val MAX_SERVICE_ADD_ATTEMPTS = 4
         const val SERVICE_RETRY_MS = 250L
@@ -770,6 +800,23 @@ class BleHidPeripheral(
 
         val EMPTY = byteArrayOf()
         val HID_INFORMATION_VALUE = byteArrayOf(0x11, 0x01, 0x00, 0x02)
+
+        private fun encodeReport(state: GamepadState): ByteArray =
+            if (xinputExperimental) XInputBleReport.encode(state) else GamepadReport.encode(state)
+
+        private fun activeReportMap(): ByteArray =
+            if (xinputExperimental) XInputSeriesXDescriptor.reportMap() else BleHidDescriptor.reportMap()
+
+        private fun deviceSerialNumber(): String =
+            if (xinputExperimental) "504F434B455450414458494E5055543031" else "POCKETPAD-BLE-01"
+
+        private fun devicePnpId(): ByteArray =
+            if (xinputExperimental) {
+                // USB-IF source 0x02, Microsoft Xbox VID 0x045E, Series X PID 0x0B13.
+                byteArrayOf(0x02, 0x5E, 0x04, 0x13, 0x0B, 0x01, 0x00)
+            } else {
+                byteArrayOf(0x01, 0xFF.toByte(), 0xFF.toByte(), 0x01, 0x00, 0x01, 0x00)
+            }
 
         val HID_SERVICE: UUID = UUID.fromString("00001812-0000-1000-8000-00805F9B34FB")
         val DEVICE_INFORMATION_SERVICE: UUID = UUID.fromString("0000180A-0000-1000-8000-00805F9B34FB")
