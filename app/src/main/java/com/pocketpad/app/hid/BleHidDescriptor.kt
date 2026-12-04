@@ -1,11 +1,10 @@
 package com.pocketpad.app.hid
 
 /**
- * Bluetooth HID over GATT Report Map using Microsoft's documented default
- * DirectInput Gamepad usage mapping.
+ * BLE HID-over-GATT generic gamepad report map.
  *
- * Wire payload: 16 buttons + hat/padding + X, Y, Rx, Ry (8-bit each)
- * + Z (16-bit centered trigger axis) = 9 bytes.
+ * Wire payload: 16 buttons, hat switch, X/Y left stick, Rx/Ry right stick,
+ * and two independent 8-bit trigger axes (Z = LT, Rz = RT).
  *
  * HOGP Report Reference is Report ID 0 / Input Report because the Report Map
  * intentionally contains no Report ID item.
@@ -56,14 +55,12 @@ object BleHidDescriptor {
         0x95.toByte(), 0x04,    //   Report Count (4)
         0x81.toByte(), 0x02,    //   Input (Data, Variable, Absolute)
 
-        0x09, 0x32,             //   Usage (Z) - combined LT/RT
-        0x16, 0x00, 0x00,       //   Logical Minimum (0), 16-bit
-        0x26, 0xFF.toByte(), 0xFF.toByte(), // Logical Maximum (65535)
-        0x36, 0x00, 0x00,       //   Physical Minimum (0)
-        0x46, 0xFF.toByte(), 0xFF.toByte(), // Physical Maximum (65535)
-        0x65, 0x00,             //   Unit (None)
-        0x75, 0x10,             //   Report Size (16)
-        0x95.toByte(), 0x01,    //   Report Count (1)
+        0x09, 0x32,             //   Usage (Z) - Left Trigger
+        0x09, 0x35,             //   Usage (Rz) - Right Trigger
+        0x15, 0x00,             //   Logical Minimum (0)
+        0x25, 0xFF.toByte(),    //   Logical Maximum (255)
+        0x75, 0x08,             //   Report Size (8)
+        0x95.toByte(), 0x02,    //   Report Count (2)
         0x81.toByte(), 0x02,    //   Input (Data, Variable, Absolute)
 
         0xC0.toByte()           // End Collection
