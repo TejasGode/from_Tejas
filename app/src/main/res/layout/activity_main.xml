@@ -116,7 +116,7 @@
         android:textColor="#B8D2EA"
         android:textSize="7sp"
         android:visibility="gone"
-        android:maxLines="4" />
+        android:maxLines="5" />
 
     <com.pocketpad.app.ui.GamepadView
         android:id="@+id/gamepadView"
