@@ -43,6 +43,23 @@ The companion polls the paired generic HID gamepad through DirectInput and submi
 
 The first Windows test build is a development build. It requires administrator rights for the one-time virtual-controller driver setup. A completed CI build proves that the companion compiles; actual Bluetooth hot-plug, Windows driver binding and gameplay must still be checked on a physical PC.
 
+## Android-only XInput experiment (lab build)
+
+This branch adds a separate `xinputExperimental` Android flavor. It advertises a BLE HID report layout modeled on the Xbox Series X Bluetooth HID profile and uses the Microsoft Xbox Series X PnP identity (VID `0x045E`, PID `0x0B13`) that the Windows inbox XInput driver recognizes on supported Windows versions.
+
+**Important identity and distribution warning:** this is an interoperability experiment for local testing only. The Microsoft VID/PID is not a PocketPad-assigned vendor identity; this project is not an authorized or Microsoft-endorsed Xbox accessory. The APK displays this warning in-app. Do not publish, sell, or represent the experimental build as a Microsoft/Xbox product. A proper commercial release needs an approved vendor identity and applicable Microsoft accessory-program permissions.
+
+The generic `genericDebug` flavor remains a normal PocketPad HID device and does not use Microsoft's identity. The XInput experimental flavor has a distinct Android package name (`com.tejas.pocketpadtest.xinputtest`) so it can be installed side-by-side.
+
+Build/test both variants:
+
+```bash
+gradle testGenericDebugUnitTest testXinputExperimentalDebugUnitTest
+gradle assembleGenericDebug assembleXinputExperimentalDebug
+```
+
+Windows driver binding, `XInputGetState`, controller hot-reconnect and game input still require validation on a physical Windows PC. A passing unit test or APK build does **not** prove that Windows selected the XInput driver or that a particular game will accept it. The experimental profile accepts the host's rumble output report but does not yet translate rumble to phone vibration.
+
 ## Build Android APK
 
 Run through GitHub Actions or with Gradle installed:
