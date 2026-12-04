@@ -82,6 +82,51 @@ class XInputBleReportTest {
     }
 
     @Test
+    fun reportMapDeclaresSixteenByteInputAndEightByteOutputReports() {
+        val bytes = XInputSeriesXDescriptor.reportMap()
+        var reportId = 0
+        var reportSize = 0
+        var reportCount = 0
+        var inputBits = 0
+        var outputBits = 0
+        var offset = 0
+        while (offset < bytes.size) {
+            val prefix = bytes[offset].toInt() and 0xFF
+            val sizeCode = prefix and 0x03
+            val size = if (sizeCode == 3) 4 else sizeCode
+            assertTrue("Truncated descriptor item at $offset", offset + size < bytes.size)
+            var value = 0
+            for (i in 0 until size) {
+                value = value or ((bytes[offset + 1 + i].toInt() and 0xFF) shl (8 * i))
+            }
+            val type = (prefix ushr 2) and 0x03
+            val tag = prefix ushr 4
+            if (type == 1) {
+                when (tag) {
+                    0x07 -> reportSize = value
+                    0x08 -> reportId = value
+                    0x09 -> reportCount = value
+                }
+            } else if (type == 0) {
+                val bits = reportSize * reportCount
+                if (tag == 0x08 && reportId == XInputSeriesXDescriptor.INPUT_REPORT_ID) inputBits += bits
+                if (tag == 0x09 && reportId == XInputSeriesXDescriptor.OUTPUT_REPORT_ID) outputBits += bits
+            }
+            offset += size + 1
+        }
+        assertEquals(XInputBleReport.LENGTH * 8, inputBits)
+        assertEquals(XInputSeriesXDescriptor.OUTPUT_REPORT_LENGTH * 8, outputBits)
+    }
+
+    @Test
+    fun experimentalPnPIdUsesExplicitLittleEndianVendorAndProductFields() {
+        assertEquals(
+            listOf(0x02, 0x5E, 0x04, 0x13, 0x0B, 0x10, 0x01),
+            XInputSeriesXDescriptor.pnpId().map { it.toInt() and 0xFF }
+        )
+    }
+
+    @Test
     fun reportMapIsReturnedAsACopy() {
         val first = XInputSeriesXDescriptor.reportMap()
         first[0] = 0
