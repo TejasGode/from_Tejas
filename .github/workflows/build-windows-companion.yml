@@ -32,9 +32,18 @@ jobs:
       - name: Publish Windows x64 Companion
         run: dotnet publish windows/PocketPad.WindowsCompanion/PocketPad.WindowsCompanion.csproj -c Release -r win-x64 --self-contained true -o ${{ runner.temp }}/PocketPadWindowsCompanion
 
+      - name: Package companion with one-time installer
+        shell: pwsh
+        run: |
+          $out = "${{ runner.temp }}/PocketPadWindowsCompanion"
+          Copy-Item windows/PocketPad.WindowsCompanion/install.ps1 $out
+          Copy-Item windows/PocketPad.WindowsCompanion/uninstall.ps1 $out
+          $zip = "${{ runner.temp }}/PocketPad-Windows-Companion-x64.zip"
+          Compress-Archive -Path "$out/*" -DestinationPath $zip -Force
+
       - uses: actions/upload-artifact@v4
         with:
           name: PocketPad-Windows-Companion-x64
-          path: ${{ runner.temp }}/PocketPadWindowsCompanion/
+          path: ${{ runner.temp }}/PocketPad-Windows-Companion-x64.zip
           if-no-files-found: error
           retention-days: 14
