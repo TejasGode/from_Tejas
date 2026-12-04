@@ -45,11 +45,11 @@ The first Windows test build is a development build. It requires administrator r
 
 ## Android-only XInput experiment (lab build)
 
-This branch adds a separate `xinputExperimental` Android flavor. It advertises a BLE HID report layout modeled on the Xbox Series X Bluetooth HID profile and uses the Microsoft Xbox Series X PnP identity (VID `0x045E`, PID `0x0B13`) that the Windows inbox XInput driver recognizes on supported Windows versions.
+This branch adds a separate `xinputExperimental` Android flavor. It advertises the Series X BLE HID report descriptor and reference device metadata (Bluetooth name/model **Xbox Wireless Controller**, manufacturer **Microsoft**, VID `0x045E`, PID `0x0B13`, Series X device revision `0x0509`). This is a deliberately identity-mimicking lab profile to test Windows' native XInput driver on supported Windows 11 versions.
 
 **Important identity and distribution warning:** this is an interoperability experiment for local testing only. The Microsoft VID/PID is not a PocketPad-assigned vendor identity; this project is not an authorized or Microsoft-endorsed Xbox accessory. The APK displays this warning in-app. Do not publish, sell, or represent the experimental build as a Microsoft/Xbox product. A proper commercial release needs an approved vendor identity and applicable Microsoft accessory-program permissions.
 
-The generic `genericDebug` flavor remains a normal PocketPad HID device and does not use Microsoft's identity. The XInput experimental flavor has a distinct Android package name (`com.tejas.pocketpadtest.xinputtest`) so it can be installed side-by-side.
+The generic `genericDebug` flavor remains a normal PocketPad HID device and does not use Microsoft's identity. The XInput experimental flavor has a distinct Android package name (`com.tejas.pocketpadtest.xinputtest`) so it can be installed side-by-side. Its local-only profile also uses a reference Series X serial string described by the upstream interoperability implementation as part of Windows driver matching. This identity clone is strictly for private compatibility testing; do not distribute or sell it.
 
 Build/test both variants:
 
@@ -58,7 +58,11 @@ gradle testGenericDebugUnitTest testXinputExperimentalDebugUnitTest
 gradle assembleGenericDebug assembleXinputExperimentalDebug
 ```
 
-Windows driver binding, `XInputGetState`, controller hot-reconnect and game input still require validation on a physical Windows PC. A passing unit test or APK build does **not** prove that Windows selected the XInput driver or that a particular game will accept it. The experimental profile accepts the host's rumble output report but does not yet translate rumble to phone vibration.
+After changing to this profile, remove the previous PocketPad pairing from Windows Bluetooth settings, remove any stale PocketPad/Xbox HID instance in Device Manager if present, then pair the advertised **Xbox Wireless Controller** entry again. Windows may cache the old BLE GATT descriptor and identity until the old device instance is removed.
+
+The experimental app displays live diagnostics: touch-event count and exact 16-byte XInput input report, plus BLE peers, notification subscription state, and submitted/delivered/failed notification counts. Use this to locate the failing layer.
+
+Windows driver binding, `XInputGetState`, controller hot-reconnect and game input still require validation on a physical Windows PC. The reference project documents Series X PID `0x0B13` for native XInput on supported Windows 11 22H2+ builds; older Windows versions or host configurations may expose generic HID instead. A passing unit test or APK build does **not** prove that Windows selected the XInput driver or that a particular game will accept it. The experimental profile accepts the host's rumble output report but does not yet translate rumble to phone vibration.
 
 ## Build Android APK
 
