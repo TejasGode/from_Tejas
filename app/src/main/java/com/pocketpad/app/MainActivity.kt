@@ -39,12 +39,13 @@ class MainActivity : Activity() {
     private var sendScheduled = false
     private var latestState: GamepadState? = null
     private var inputEventCount = 0L
-    private var inputStateSummary = "Touch: waiting for input"
+    private var inputStateSummary = "UI events=0 live: waiting for input"
+    private var lastActiveInputSummary = "Last active report: none"
 
     private val refreshInputDiagnostics = Runnable {
         if (!::inputDebugText.isInitialized || !BuildConfig.XINPUT_EXPERIMENTAL) return@Runnable
         val transport = ControllerHub.gamepad?.diagnosticSnapshot() ?: "BLE service: starting"
-        inputDebugText.text = "$inputStateSummary\n$transport"
+        inputDebugText.text = "$inputStateSummary\n$lastActiveInputSummary\n$transport"
     }
 
     private val bluetoothPermissions: Array<String> =
@@ -91,7 +92,17 @@ class MainActivity : Activity() {
                 GamepadReport.encode(state)
             }
             val hex = report.joinToString(" ") { "%02X".format(it) }
-            inputStateSummary = "UI events=$inputEventCount report=${report.size}B: $hex"
+            inputStateSummary = "UI events=$inputEventCount live=${report.size}B: $hex"
+            val isActive = state.buttons.any { it } ||
+                state.hat != GamepadState.HAT_NEUTRAL ||
+                state.leftX != GamepadState.CENTER ||
+                state.leftY != GamepadState.CENTER ||
+                state.rightX != GamepadState.CENTER ||
+                state.rightY != GamepadState.CENTER ||
+                state.leftTrigger > 0 || state.rightTrigger > 0
+            if (isActive) {
+                lastActiveInputSummary = "Last active=${report.size}B: $hex"
+            }
             handler.removeCallbacks(refreshInputDiagnostics)
             handler.post(refreshInputDiagnostics)
             handler.postDelayed(refreshInputDiagnostics, 160L)
