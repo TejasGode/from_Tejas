@@ -164,9 +164,17 @@ class BleHidPeripheral(
     }
 
     fun send(state: GamepadState) {
-        // Encode immediately so each send captures a consistent point-in-time snapshot.
+        // Encode before returning from the touch callback; never retain the mutable
+        // GamepadState object for a later handler turn.
         latestReport = encodeReport(state)
-        handler.post { sendNextReport() }
+        if (Looper.myLooper() == handler.looper) {
+            // MainActivity and this peripheral share the main Looper. Submit a button
+            // edge immediately so a following ACTION_UP cannot overwrite the press
+            // before the BLE notification has even been queued by Android.
+            sendNextReport()
+        } else {
+            handler.post { sendNextReport() }
+        }
     }
 
     /** Called by the foreground service when Windows completes BLE bonding. */
