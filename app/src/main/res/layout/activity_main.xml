@@ -114,9 +114,9 @@
         android:paddingBottom="3dp"
         android:text="Touch input and BLE transport diagnostics"
         android:textColor="#B8D2EA"
-        android:textSize="8sp"
+        android:textSize="7sp"
         android:visibility="gone"
-        android:maxLines="3" />
+        android:maxLines="4" />
 
     <com.pocketpad.app.ui.GamepadView
         android:id="@+id/gamepadView"
