@@ -13,6 +13,8 @@ object XInputBleReport {
     fun encode(state: GamepadState): ByteArray {
         val report = ByteArray(LENGTH)
 
+        // The UI's screen Y increases downward. XInput defines positive Y as
+        // up, so invert each Y value once here. X remains positive to the right.
         putU16(report, 0, axis16(state.leftX, invert = false))
         putU16(report, 2, axis16(state.leftY, invert = true))
         putU16(report, 4, axis16(state.rightX, invert = false))
