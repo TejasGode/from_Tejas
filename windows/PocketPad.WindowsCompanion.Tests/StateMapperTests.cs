@@ -1,4 +1,5 @@
 using PocketPad.WindowsCompanion;
+using Xunit;
 
 namespace PocketPad.WindowsCompanion.Tests;
 
