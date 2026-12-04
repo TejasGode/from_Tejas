@@ -18,6 +18,8 @@ import android.widget.Button
 import android.widget.TextView
 import android.widget.Toast
 import com.pocketpad.app.input.GamepadState
+import com.pocketpad.app.hid.GamepadReport
+import com.pocketpad.app.hid.XInputBleReport
 import com.pocketpad.app.service.HidService
 import com.pocketpad.app.ui.GamepadView
 import com.pocketpad.app.ui.Skin
@@ -28,6 +30,7 @@ class MainActivity : Activity() {
     private lateinit var statusText: TextView
     private lateinit var skinButton: Button
     private lateinit var customizeButton: Button
+    private lateinit var inputDebugText: TextView
 
     private var skin = Skin.XBOX
 
@@ -35,6 +38,14 @@ class MainActivity : Activity() {
     private var lastSendAt = 0L
     private var sendScheduled = false
     private var latestState: GamepadState? = null
+    private var inputEventCount = 0L
+    private var inputStateSummary = "Touch: waiting for input"
+
+    private val refreshInputDiagnostics = Runnable {
+        if (!::inputDebugText.isInitialized || !BuildConfig.XINPUT_EXPERIMENTAL) return@Runnable
+        val transport = ControllerHub.gamepad?.diagnosticSnapshot() ?: "BLE service: starting"
+        inputDebugText.text = "$inputStateSummary\n$transport"
+    }
 
     private val bluetoothPermissions: Array<String> =
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
@@ -54,6 +65,8 @@ class MainActivity : Activity() {
 
         gamepadView = findViewById(R.id.gamepadView)
         statusText = findViewById(R.id.statusText)
+        inputDebugText = findViewById(R.id.inputDebugText)
+        inputDebugText.visibility = if (BuildConfig.XINPUT_EXPERIMENTAL) View.VISIBLE else View.GONE
         findViewById<TextView>(R.id.xinputExperimentalWarning).visibility =
             if (BuildConfig.XINPUT_EXPERIMENTAL) View.VISIBLE else View.GONE
         skinButton = findViewById(R.id.skinButton)
@@ -70,7 +83,20 @@ class MainActivity : Activity() {
         )
         gamepadView.skin = skin
         gamepadView.restoreLayout(getPreferences(MODE_PRIVATE).getString(LAYOUT_PREF, null))
-        gamepadView.onStateChanged = { state -> queueSend(state) }
+        gamepadView.onStateChanged = { state ->
+            inputEventCount++
+            val report = if (BuildConfig.XINPUT_EXPERIMENTAL) {
+                XInputBleReport.encode(state)
+            } else {
+                GamepadReport.encode(state)
+            }
+            val hex = report.joinToString(" ") { "%02X".format(it) }
+            inputStateSummary = "UI events=$inputEventCount report=${report.size}B: $hex"
+            handler.removeCallbacks(refreshInputDiagnostics)
+            handler.post(refreshInputDiagnostics)
+            handler.postDelayed(refreshInputDiagnostics, 160L)
+            queueSend(state)
+        }
         gamepadView.onLayoutChanged = { layout ->
             getPreferences(MODE_PRIVATE).edit().putString(LAYOUT_PREF, layout).apply()
         }
@@ -238,6 +264,10 @@ class MainActivity : Activity() {
 
     private fun showStatus(message: String) {
         statusText.text = message
+        if (BuildConfig.XINPUT_EXPERIMENTAL) {
+            handler.removeCallbacks(refreshInputDiagnostics)
+            handler.post(refreshInputDiagnostics)
+        }
         statusText.setTextColor(
             if (message.startsWith("Connected") || message.contains("BLE HID controller is ready")) {
                 0xFF7CE38B.toInt()
