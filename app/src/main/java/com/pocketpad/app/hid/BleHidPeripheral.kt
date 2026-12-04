@@ -713,6 +713,23 @@ class BleHidPeripheral(
         }
     }
 
+    private fun encodeReport(state: GamepadState): ByteArray =
+        if (xinputExperimental) XInputBleReport.encode(state) else GamepadReport.encode(state)
+
+    private fun activeReportMap(): ByteArray =
+        if (xinputExperimental) XInputSeriesXDescriptor.reportMap() else BleHidDescriptor.reportMap()
+
+    private fun deviceSerialNumber(): String =
+        if (xinputExperimental) "504F434B455450414458494E5055543031" else "POCKETPAD-BLE-01"
+
+    private fun devicePnpId(): ByteArray =
+        if (xinputExperimental) {
+            // Experimental Windows Xbox driver interoperability test identity.
+            byteArrayOf(0x02, 0x5E, 0x04, 0x13, 0x0B, 0x01, 0x00)
+        } else {
+            byteArrayOf(0x01, 0xFF.toByte(), 0xFF.toByte(), 0x01, 0x00, 0x01, 0x00)
+        }
+
     private fun requestBondIfNeeded(device: BluetoothDevice) {
         try {
             when (device.bondState) {
@@ -800,23 +817,6 @@ class BleHidPeripheral(
 
         val EMPTY = byteArrayOf()
         val HID_INFORMATION_VALUE = byteArrayOf(0x11, 0x01, 0x00, 0x02)
-
-        private fun encodeReport(state: GamepadState): ByteArray =
-            if (xinputExperimental) XInputBleReport.encode(state) else GamepadReport.encode(state)
-
-        private fun activeReportMap(): ByteArray =
-            if (xinputExperimental) XInputSeriesXDescriptor.reportMap() else BleHidDescriptor.reportMap()
-
-        private fun deviceSerialNumber(): String =
-            if (xinputExperimental) "504F434B455450414458494E5055543031" else "POCKETPAD-BLE-01"
-
-        private fun devicePnpId(): ByteArray =
-            if (xinputExperimental) {
-                // USB-IF source 0x02, Microsoft Xbox VID 0x045E, Series X PID 0x0B13.
-                byteArrayOf(0x02, 0x5E, 0x04, 0x13, 0x0B, 0x01, 0x00)
-            } else {
-                byteArrayOf(0x01, 0xFF.toByte(), 0xFF.toByte(), 0x01, 0x00, 0x01, 0x00)
-            }
 
         val HID_SERVICE: UUID = UUID.fromString("00001812-0000-1000-8000-00805F9B34FB")
         val DEVICE_INFORMATION_SERVICE: UUID = UUID.fromString("0000180A-0000-1000-8000-00805F9B34FB")
