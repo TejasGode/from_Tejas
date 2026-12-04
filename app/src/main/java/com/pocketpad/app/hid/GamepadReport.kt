@@ -29,6 +29,7 @@ object GamepadReport {
         out[0] = low.toByte()
         out[1] = high.toByte()
         out[2] = (state.hat and 0x0F).toByte()
+        // UI coordinates grow downward; keep gamepad Y positive toward up.
         out[3] = clampByte(state.leftX)
         out[4] = invertedByte(state.leftY)
         out[5] = clampByte(state.rightX)
