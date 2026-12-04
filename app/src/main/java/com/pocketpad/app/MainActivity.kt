@@ -224,8 +224,13 @@ class MainActivity : Activity() {
         // BLE HID peripherals advertise their GATT HID service. Windows initiates
         // the secure connection and performs bonding from its Bluetooth settings.
         controller.start()
+        val advertisedName = if (BuildConfig.XINPUT_EXPERIMENTAL) {
+            "Xbox Wireless Controller"
+        } else {
+            "PocketPad BLE Gamepad"
+        }
         statusText.text =
-            "PocketPad BLE Gamepad is being advertised. On Windows: Settings → Bluetooth & devices → Add device → Bluetooth → PocketPad BLE Gamepad."
+            "$advertisedName is being advertised. On Windows: Settings → Bluetooth & devices → Add device → Bluetooth → $advertisedName."
     }
 
     private fun maybeRequestNotifications() {
