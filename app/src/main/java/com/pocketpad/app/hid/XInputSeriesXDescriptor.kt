@@ -45,6 +45,6 @@ object XInputSeriesXDescriptor {
 
     fun reportMap(): ByteArray = bytes.copyOf()
 
-    /** Bluetooth Device Information PnP ID: USB-IF source, Xbox VID/PID, bcdDevice 1.10. */
-    fun pnpId(): ByteArray = byteArrayOf(0x02, 0x5E, 0x04, 0x13, 0x0B, 0x10, 0x01)
+    /** Bluetooth Device Information PnP ID: USB-IF source, Xbox VID/PID, bcdDevice 5.09. */
+    fun pnpId(): ByteArray = byteArrayOf(0x02, 0x5E, 0x04, 0x13, 0x0B, 0x09, 0x05)
 }
