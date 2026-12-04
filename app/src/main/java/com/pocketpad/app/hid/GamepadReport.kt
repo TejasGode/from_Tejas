@@ -3,13 +3,10 @@ package com.pocketpad.app.hid
 import com.pocketpad.app.input.GamepadState
 
 /**
- * Encodes the controller into the Windows-compatible 9-byte HID input report.
+ * Encodes a 9-byte generic gamepad HID input report.
  *
- * Wire layout: 16 buttons, 4-bit hat + 4-bit padding, LX, LY, RX, RY,
- * followed by one centered 16-bit Z axis combining LT and RT.
- *
- * Windows' documented default DirectInput gamepad layout uses X/Y for the
- * left stick, Rx/Ry for the right stick, and a centered Z axis for both triggers.
+ * Layout: 16 buttons, 4-bit hat + padding, LX, LY, RX, RY,
+ * then independent 8-bit LT (Z) and RT (Rz) axes.
  */
 object GamepadReport {
     // Retained only for the unused Classic HID transport; HOGP Report Reference ID is 0.
@@ -29,7 +26,6 @@ object GamepadReport {
             else high = high or (1 shl (i - 8))
         }
 
-        val z = combinedTriggerAxis(state.leftTrigger, state.rightTrigger)
         out[0] = low.toByte()
         out[1] = high.toByte()
         out[2] = (state.hat and 0x0F).toByte()
@@ -37,8 +33,8 @@ object GamepadReport {
         out[4] = invertedByte(state.leftY)
         out[5] = clampByte(state.rightX)
         out[6] = invertedByte(state.rightY)
-        out[7] = (z and 0xFF).toByte()
-        out[8] = ((z ushr 8) and 0xFF).toByte()
+        out[7] = clampByte(state.leftTrigger)
+        out[8] = clampByte(state.rightTrigger)
         return out
     }
 
@@ -49,15 +45,6 @@ object GamepadReport {
             "Invalid GET_REPORT buffer size: $requestedBufferSize"
         }
         return report.copyOf(maxOf(report.size, requestedBufferSize))
-    }
-
-    /**
-     * Z is centered at 0x8000: LT moves positive, RT moves negative.
-     * Each trigger contributes its full 8-bit range to the signed delta.
-     */
-    private fun combinedTriggerAxis(left: Int, right: Int): Int {
-        val difference = left.coerceIn(0, 255) - right.coerceIn(0, 255)
-        return (0x8000 + (difference shl 8)).coerceIn(0, 0xFFFF)
     }
 
     private fun clampByte(value: Int): Byte = value.coerceIn(0, 255).toByte()
