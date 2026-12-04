@@ -103,6 +103,21 @@
         android:textSize="10sp"
         android:visibility="gone" />
 
+    <TextView
+        android:id="@+id/inputDebugText"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:background="#172333"
+        android:paddingStart="10dp"
+        android:paddingTop="3dp"
+        android:paddingEnd="10dp"
+        android:paddingBottom="3dp"
+        android:text="Touch input and BLE transport diagnostics"
+        android:textColor="#B8D2EA"
+        android:textSize="8sp"
+        android:visibility="gone"
+        android:maxLines="3" />
+
     <com.pocketpad.app.ui.GamepadView
         android:id="@+id/gamepadView"
         android:layout_width="match_parent"
