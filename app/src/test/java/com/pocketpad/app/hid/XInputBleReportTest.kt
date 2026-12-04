@@ -73,6 +73,73 @@ class XInputBleReportTest {
     }
 
     @Test
+    fun eachFaceButtonMapsToItsOwnXboxInputBit() {
+        val expected = listOf(
+            Buttons.A to 0x0001,
+            Buttons.B to 0x0002,
+            Buttons.X to 0x0008,
+            Buttons.Y to 0x0010
+        )
+        for ((button, mask) in expected) {
+            val state = GamepadState().apply { buttons[button] = true }
+            assertEquals("button index $button", mask, u16(XInputBleReport.encode(state), 13))
+        }
+    }
+
+    @Test
+    fun shouldersBackStartStickClicksAndGuideMapToTheirOwnXboxInputBits() {
+        val expected = listOf(
+            Buttons.LB to 0x0040,
+            Buttons.RB to 0x0080,
+            Buttons.BACK to 0x0400,
+            Buttons.START to 0x0800,
+            Buttons.GUIDE to 0x1000,
+            Buttons.L3 to 0x2000,
+            Buttons.R3 to 0x4000
+        )
+        for ((button, mask) in expected) {
+            val state = GamepadState().apply { buttons[button] = true }
+            assertEquals("button index $button", mask, u16(XInputBleReport.encode(state), 13))
+        }
+    }
+
+    @Test
+    fun screenStickDirectionsConvertToStandardXInputAxesForBothSticks() {
+        val radius = 100f
+        val state = GamepadState()
+
+        // Screen Y grows downwards. XInput positive Y means up, so report Y
+        // is inverted exactly once at the XInput wire boundary.
+        state.leftX = com.pocketpad.app.input.GamepadInputMapper.stickAxis(-radius, radius)
+        state.leftY = com.pocketpad.app.input.GamepadInputMapper.stickAxis(-radius, radius)
+        state.rightX = com.pocketpad.app.input.GamepadInputMapper.stickAxis(radius, radius)
+        state.rightY = com.pocketpad.app.input.GamepadInputMapper.stickAxis(radius, radius)
+        val report = XInputBleReport.encode(state)
+        assertEquals("left stick left", 0, u16(report, 0))
+        assertEquals("left stick up", 0xFFFF, u16(report, 2))
+        assertEquals("right stick right", 0xFFFF, u16(report, 4))
+        assertEquals("right stick down", 0, u16(report, 6))
+    }
+
+    @Test
+    fun neutralAndOppositeStickDirectionsRemainCenteredAndSymmetric() {
+        val radius = 100f
+        val state = GamepadState()
+        assertEquals(0x8000, u16(XInputBleReport.encode(state), 2))
+        assertEquals(0x8000, u16(XInputBleReport.encode(state), 6))
+
+        state.leftX = com.pocketpad.app.input.GamepadInputMapper.stickAxis(radius, radius)
+        state.leftY = com.pocketpad.app.input.GamepadInputMapper.stickAxis(radius, radius)
+        state.rightX = com.pocketpad.app.input.GamepadInputMapper.stickAxis(-radius, radius)
+        state.rightY = com.pocketpad.app.input.GamepadInputMapper.stickAxis(-radius, radius)
+        val report = XInputBleReport.encode(state)
+        assertEquals("left stick right", 0xFFFF, u16(report, 0))
+        assertEquals("left stick down", 0, u16(report, 2))
+        assertEquals("right stick left", 0, u16(report, 4))
+        assertEquals("right stick up", 0xFFFF, u16(report, 6))
+    }
+
+    @Test
     fun descriptorContainsOnlyInputOneAndOutputThreeReportIds() {
         val descriptor = XInputSeriesXDescriptor.reportMap().map { it.toInt() and 0xFF }
         assertTrue(descriptor.windowed(2).any { it == listOf(0x85, 0x01) })
