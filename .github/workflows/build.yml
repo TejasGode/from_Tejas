@@ -1,7 +1,7 @@
 name: PocketPad HID Fix Test Build
 on:
   push:
-    branches: [ pocketpad-windows-connect-v4, pocketpad-hid-stability-v5, pocketpad-hogp-ble-v6, pocketpad-hogp-ble-v7-report-stream-fix, pocketpad-hogp-ble-v8-windows-gamepad-layout ]
+    branches: [ pocketpad-windows-connect-v4, pocketpad-hid-stability-v5, pocketpad-hogp-ble-v6, pocketpad-hogp-ble-v7-report-stream-fix, pocketpad-hogp-ble-v8-windows-gamepad-layout, pocketpad-seamless-windows-gamepad ]
   workflow_dispatch:
 permissions:
   contents: read
