@@ -45,10 +45,10 @@ internal sealed class MainForm : Form
         if (IsDisposed || !IsHandleCreated) return;
         try
         {
-            BeginInvoke(() =>
+            BeginInvoke(new Action(() =>
             {
                 if (!IsDisposed) _status.Text = message;
-            });
+            }));
         }
         catch (InvalidOperationException) { }
     }
@@ -58,11 +58,11 @@ internal sealed class MainForm : Form
         if (IsDisposed || !IsHandleCreated) return;
         try
         {
-            BeginInvoke(() =>
+            BeginInvoke(new Action(() =>
             {
                 if (IsDisposed) return;
                 _log.AppendText($"[{DateTime.Now:HH:mm:ss}] {message}{Environment.NewLine}");
-            });
+            }));
         }
         catch (InvalidOperationException) { }
     }
