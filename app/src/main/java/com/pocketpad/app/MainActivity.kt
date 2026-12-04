@@ -35,9 +35,6 @@ class MainActivity : Activity() {
     private var skin = Skin.XBOX
 
     private val handler = Handler(Looper.getMainLooper())
-    private var lastSendAt = 0L
-    private var sendScheduled = false
-    private var latestState: GamepadState? = null
     private var inputEventCount = 0L
     private var inputStateSummary = "UI events=0 live: waiting for input"
     private var lastActiveInputSummary = "Last active report: none"
@@ -261,21 +258,10 @@ class MainActivity : Activity() {
     }
 
     private fun queueSend(state: GamepadState) {
-        latestState = state
-        val now = SystemClock.uptimeMillis()
-        val wait = MIN_SEND_INTERVAL_MS - (now - lastSendAt)
-        if (wait <= 0) {
-            lastSendAt = now
-            ControllerHub.gamepad?.send(state)
-        } else if (!sendScheduled) {
-            sendScheduled = true
-            handler.postDelayed({
-                sendScheduled = false
-                val pending = latestState ?: return@postDelayed
-                lastSendAt = SystemClock.uptimeMillis()
-                ControllerHub.gamepad?.send(pending)
-            }, wait)
-        }
+        // Each touch callback carries an immutable-in-time state snapshot into send().
+        // BLE pacing is handled by the peripheral; an activity-side throttle can
+        // collapse a short press/release into only the released state.
+        ControllerHub.gamepad?.send(state)
     }
 
     private fun showStatus(message: String) {
@@ -309,7 +295,6 @@ class MainActivity : Activity() {
         const val REQUEST_PERMISSIONS = 100
         const val REQUEST_NOTIFICATIONS = 101
         const val SKIN_PS_PREF = "skin_playstation"
-        const val MIN_SEND_INTERVAL_MS = 8L
         const val LAYOUT_PREF = "custom_gamepad_layout"
     }
 }
