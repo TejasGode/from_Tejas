@@ -5,9 +5,10 @@ namespace PocketPad.WindowsCompanion;
 internal static class Program
 {
     [STAThread]
-    private static void Main()
+    private static void Main(string[] args)
     {
         ApplicationConfiguration.Initialize();
-        Application.Run(new MainForm());
+        var startInTray = args.Any(x => string.Equals(x, "--tray", StringComparison.OrdinalIgnoreCase));
+        Application.Run(new MainForm(startInTray));
     }
 }
