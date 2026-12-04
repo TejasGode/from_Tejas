@@ -531,10 +531,16 @@ class BleHidPeripheral(
                     BluetoothGatt.GATT_SUCCESS
                 }
                 xinputExperimental && characteristic === outputReportCharacteristic -> {
-                    characteristic.value = value.copyOf()
-                    // Accept host rumble output. Phone vibration mapping can be added later.
-                    Log.d(TAG, "Received XInput rumble Output report: ${value.size} bytes")
-                    BluetoothGatt.GATT_SUCCESS
+                    if (preparedWrite || offset != 0 ||
+                        value.size != XInputSeriesXDescriptor.OUTPUT_REPORT_LENGTH
+                    ) {
+                        BluetoothGatt.GATT_INVALID_ATTRIBUTE_LENGTH
+                    } else {
+                        characteristic.value = value.copyOf()
+                        // Accept host rumble output. Phone vibration mapping can be added later.
+                        Log.d(TAG, "Received XInput rumble Output report: ${value.size} bytes")
+                        BluetoothGatt.GATT_SUCCESS
+                    }
                 }
                 else -> BluetoothGatt.GATT_REQUEST_NOT_SUPPORTED
             }
@@ -725,7 +731,7 @@ class BleHidPeripheral(
     private fun devicePnpId(): ByteArray =
         if (xinputExperimental) {
             // Experimental Windows Xbox driver interoperability test identity.
-            byteArrayOf(0x02, 0x5E, 0x04, 0x13, 0x0B, 0x01, 0x00)
+            byteArrayOf(0x02, 0x5E, 0x04, 0x13, 0x0B, 0x10, 0x01)
         } else {
             byteArrayOf(0x01, 0xFF.toByte(), 0xFF.toByte(), 0x01, 0x00, 0x01, 0x00)
         }
