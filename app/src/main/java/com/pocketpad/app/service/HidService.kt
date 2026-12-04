@@ -15,6 +15,7 @@ import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
 import android.util.Log
+import com.pocketpad.app.BuildConfig
 import com.pocketpad.app.ControllerHub
 import com.pocketpad.app.MainActivity
 import com.pocketpad.app.R
@@ -76,7 +77,7 @@ class HidService : Service() {
             return
         }
 
-        val controller = BleHidPeripheral(this) { message ->
+        val controller = BleHidPeripheral(this, BuildConfig.XINPUT_EXPERIMENTAL) { message ->
             ControllerHub.updateStatus(message)
         }
         peripheral = controller
