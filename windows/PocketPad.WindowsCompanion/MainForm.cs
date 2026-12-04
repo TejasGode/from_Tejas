@@ -9,10 +9,12 @@ internal sealed class MainForm : Form
     private readonly CancellationTokenSource _shutdown = new();
     private readonly ControllerBridge _bridge;
     private readonly NotifyIcon _tray;
+    private readonly bool _startInTray;
     private bool _allowExit;
 
-    public MainForm()
+    public MainForm(bool startInTray = false)
     {
+        _startInTray = startInTray;
         Text = "PocketPad PC Gamepad Companion";
         StartPosition = FormStartPosition.CenterScreen;
         MinimumSize = new Size(560, 300);
@@ -51,6 +53,7 @@ internal sealed class MainForm : Form
         Shown += (_, _) =>
         {
             _ = Task.Run(() => _bridge.RunAsync(Handle, _shutdown.Token));
+            if (_startInTray) HideToTray();
         };
         Resize += (_, _) =>
         {
