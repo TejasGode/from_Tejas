@@ -834,6 +834,9 @@ class BleHidPeripheral(
         negotiatedMtus.clear()
         notificationQueue.reset()
         successfulNotificationCount = 0L
+        notificationSubmissionCount = 0L
+        notificationFailureCount = 0L
+        lastNotificationState = "not subscribed"
         started = false
         restoreAdapterName()
     }
