@@ -89,7 +89,18 @@ class MainActivity : Activity() {
                 GamepadReport.encode(state)
             }
             val hex = report.joinToString(" ") { "%02X".format(it) }
-            inputStateSummary = "UI events=$inputEventCount live=${report.size}B: $hex"
+            val details = if (BuildConfig.XINPUT_EXPERIMENTAL) {
+                val lx = unsigned16(report, 0) - 32768
+                val ly = unsigned16(report, 2) - 32768
+                val rx = unsigned16(report, 4) - 32768
+                val ry = unsigned16(report, 6) - 32768
+                val lt = unsigned16(report, 8)
+                val rt = unsigned16(report, 10)
+                val hat = report[12].toInt() and 0x0F
+                val buttons = unsigned16(report, 13)
+                "LX=$lx LY=$ly RX=$rx RY=$ry LT=$lt RT=$rt HAT=$hat BTN=0x${buttons.toString(16).uppercase()}"
+            } else ""
+            inputStateSummary = "UI events=$inputEventCount $details\nreport=${report.size}B: $hex"
             val isActive = state.buttons.any { it } ||
                 state.hat != GamepadState.HAT_NEUTRAL ||
                 state.leftX != GamepadState.CENTER ||
@@ -256,6 +267,10 @@ class MainActivity : Activity() {
     private fun hasBluetoothPermissions(): Boolean = bluetoothPermissions.all {
         checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED
     }
+
+    private fun unsigned16(bytes: ByteArray, offset: Int): Int =
+        (bytes[offset].toInt() and 0xFF) or
+            ((bytes[offset + 1].toInt() and 0xFF) shl 8)
 
     private fun queueSend(state: GamepadState) {
         // Each touch callback carries an immutable-in-time state snapshot into send().
