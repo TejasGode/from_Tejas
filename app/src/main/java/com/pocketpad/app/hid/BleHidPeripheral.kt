@@ -245,9 +245,9 @@ class BleHidPeripheral(
         inputReport.addDescriptor(
             BluetoothGattDescriptor(
                 REPORT_REFERENCE,
-                BluetoothGattDescriptor.PERMISSION_READ_ENCRYPTED
+                HidGattSecurityPolicy.REPORT_REFERENCE_DESCRIPTOR_PERMISSIONS
             ).apply {
-                // HOGP Report Reference: (Report ID, Report Type=Input).
+                // Report Reference is enumeration metadata and must be readable before pairing.
                 value = if (xinputExperimental) byteArrayOf(0x01, 0x01) else byteArrayOf(0x00, 0x01)
             }
         )
@@ -266,7 +266,7 @@ class BleHidPeripheral(
             outputReport.addDescriptor(
                 BluetoothGattDescriptor(
                     REPORT_REFERENCE,
-                    BluetoothGattDescriptor.PERMISSION_READ_ENCRYPTED
+                    HidGattSecurityPolicy.REPORT_REFERENCE_DESCRIPTOR_PERMISSIONS
                 ).apply {
                     value = byteArrayOf(0x03, 0x02) // Report ID 3, Output report
                 }
