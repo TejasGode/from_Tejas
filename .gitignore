@@ -11,3 +11,6 @@ local.properties
 *.hprof
 app/build
 .kotlin
+windows/PocketPad.WindowsCompanion/lib/
+windows/**/bin/
+windows/**/obj/
