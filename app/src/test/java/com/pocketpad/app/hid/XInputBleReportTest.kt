@@ -121,7 +121,7 @@ class XInputBleReportTest {
     @Test
     fun experimentalPnPIdUsesExplicitLittleEndianVendorAndProductFields() {
         assertEquals(
-            listOf(0x02, 0x5E, 0x04, 0x13, 0x0B, 0x10, 0x01),
+            listOf(0x02, 0x5E, 0x04, 0x13, 0x0B, 0x09, 0x05),
             XInputSeriesXDescriptor.pnpId().map { it.toInt() and 0xFF }
         )
     }
