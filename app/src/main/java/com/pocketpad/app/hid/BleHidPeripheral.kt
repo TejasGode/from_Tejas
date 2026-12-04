@@ -53,8 +53,8 @@ class BleHidPeripheral(
     private var inputReportCharacteristic: BluetoothGattCharacteristic? = null
     private var outputReportCharacteristic: BluetoothGattCharacteristic? = null
     private var originalAdapterName: String? = null
-    private var started = false
-    private var advertising = false
+    @Volatile private var started = false
+    @Volatile private var advertising = false
     private var serviceBeingAdded: BluetoothGattService? = null
     private var addServiceAttempts = 0
     private val pendingServices = ArrayDeque<BluetoothGattService>()
@@ -69,13 +69,25 @@ class BleHidPeripheral(
     private var latestReport: ByteArray = encodeReport(GamepadState())
 
     private val notificationQueue = HidReportNotificationQueue()
-    private var successfulNotificationCount = 0L
+    @Volatile private var successfulNotificationCount = 0L
+    @Volatile private var notificationSubmissionCount = 0L
+    @Volatile private var notificationFailureCount = 0L
+    @Volatile private var lastNotificationState = "not subscribed"
 
     val isAdvertising: Boolean
         get() = advertising
 
     val isConnected: Boolean
         get() = connectedDevices.keys.any { inputNotificationsEnabled.contains(it) }
+
+    /** Human-readable, read-only transport telemetry for the experimental diagnostics panel. */
+    fun diagnosticSnapshot(): String {
+        val reportHex = latestReport.joinToString(" ") { "%02X".format(it) }
+        return "BLE peers=${connectedDevices.size} subscribed=${inputNotificationsEnabled.size} " +
+            "notifyOK=$successfulNotificationCount submitted=$notificationSubmissionCount " +
+            "failed=$notificationFailureCount inFlight=${notificationQueue.hasInFlightReport()} " +
+            "state=$lastNotificationState\nTX report=$reportHex"
+    }
 
     fun start() {
         if (started) {
@@ -268,7 +280,7 @@ class BleHidPeripheral(
                 MANUFACTURER_NAME,
                 BluetoothGattCharacteristic.PROPERTY_READ,
                 BluetoothGattCharacteristic.PERMISSION_READ_ENCRYPTED,
-                "PocketPad".toByteArray(Charsets.UTF_8)
+                (if (xinputExperimental) "Microsoft" else "PocketPad").toByteArray(Charsets.UTF_8)
             )
         )
         service.addCharacteristic(
@@ -276,7 +288,7 @@ class BleHidPeripheral(
                 MODEL_NUMBER,
                 BluetoothGattCharacteristic.PROPERTY_READ,
                 BluetoothGattCharacteristic.PERMISSION_READ_ENCRYPTED,
-                (if (xinputExperimental) "XInput-compatible experimental profile" else "BLE Gamepad")
+                (if (xinputExperimental) "Xbox Wireless Controller" else "BLE Gamepad")
                     .toByteArray(Charsets.UTF_8)
             )
         )
@@ -478,8 +490,8 @@ class BleHidPeripheral(
                 HID_INFORMATION -> HID_INFORMATION_VALUE
                 REPORT_MAP -> activeReportMap()
                 REPORT -> latestReport
-                MANUFACTURER_NAME -> "PocketPad".toByteArray(Charsets.UTF_8)
-                MODEL_NUMBER -> (if (xinputExperimental) "XInput-compatible experimental profile" else "BLE Gamepad")
+                MANUFACTURER_NAME -> (if (xinputExperimental) "Microsoft" else "PocketPad").toByteArray(Charsets.UTF_8)
+                MODEL_NUMBER -> (if (xinputExperimental) "Xbox Wireless Controller" else "BLE Gamepad")
                     .toByteArray(Charsets.UTF_8)
                 SERIAL_NUMBER -> deviceSerialNumber().toByteArray(Charsets.UTF_8)
                 PNP_ID -> devicePnpId()
@@ -578,8 +590,15 @@ class BleHidPeripheral(
                     val enabled = (value[0].toInt() and 0x01) == 1
                     when (descriptor.characteristic.uuid) {
                         REPORT -> {
-                            if (enabled) inputNotificationsEnabled.add(address)
-                            else inputNotificationsEnabled.remove(address)
+                            if (enabled) {
+                                inputNotificationsEnabled.add(address)
+                                lastNotificationState = "input notifications enabled"
+                                Log.i(TAG, "Input report notifications enabled by $address")
+                            } else {
+                                inputNotificationsEnabled.remove(address)
+                                lastNotificationState = "input notifications disabled"
+                                Log.i(TAG, "Input report notifications disabled by $address")
+                            }
                             handler.post {
                                 // Reset the queue when Windows changes its subscription.
                                 notificationQueue.reset()
@@ -613,6 +632,7 @@ class BleHidPeripheral(
                 )
                 if (status == BluetoothGatt.GATT_SUCCESS && sent != null) {
                     successfulNotificationCount++
+                    lastNotificationState = "last notification delivered"
                     if (successfulNotificationCount == 1L ||
                         successfulNotificationCount % 120L == 0L
                     ) {
@@ -623,6 +643,8 @@ class BleHidPeripheral(
                         )
                     }
                 } else if (status != BluetoothGatt.GATT_SUCCESS) {
+                    notificationFailureCount++
+                    lastNotificationState = "notification callback error $status"
                     Log.w(TAG, "BLE HID notification failed: peer=$peer status=$status")
                 } else {
                     Log.w(TAG, "Ignoring stale notification callback from peer=$peer")
@@ -715,10 +737,14 @@ class BleHidPeripheral(
         }
 
         if (!accepted) {
+            notificationFailureCount++
+            lastNotificationState = "notifyCharacteristicChanged rejected"
             // Rejected submissions have no onNotificationSent completion callback.
             notificationQueue.reject(peer, report)
             handler.postDelayed({ sendNextReport() }, FAILED_REPORT_RETRY_MS)
         } else {
+            notificationSubmissionCount++
+            lastNotificationState = "notification submitted"
             Log.v(TAG, "Submitted HID input report " +
                 report.joinToString("") { "%02X".format(it) })
         }
@@ -731,7 +757,9 @@ class BleHidPeripheral(
         if (xinputExperimental) XInputSeriesXDescriptor.reportMap() else BleHidDescriptor.reportMap()
 
     private fun deviceSerialNumber(): String =
-        if (xinputExperimental) "504F434B455450414458494E5055543031" else "POCKETPAD-BLE-01"
+        // The Series X reference profile uses this captured serial for Windows driver matching.
+        // It is retained only in this explicitly non-distributable interoperability experiment.
+        if (xinputExperimental) "3039373130303637313034303231" else "POCKETPAD-BLE-01"
 
     private fun devicePnpId(): ByteArray =
         if (xinputExperimental) {
@@ -820,7 +848,7 @@ class BleHidPeripheral(
     private companion object {
         const val TAG = "PocketPad-BLE-HID"
         const val DEVICE_NAME = "PocketPad BLE Gamepad"
-        const val XINPUT_EXPERIMENTAL_DEVICE_NAME = "PocketPad XInput Experimental"
+        const val XINPUT_EXPERIMENTAL_DEVICE_NAME = "Xbox Wireless Controller"
 
         const val MAX_SERVICE_ADD_ATTEMPTS = 4
         const val SERVICE_RETRY_MS = 250L
