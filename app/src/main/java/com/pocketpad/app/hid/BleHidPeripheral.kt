@@ -414,7 +414,10 @@ class BleHidPeripheral(
         override fun onStartSuccess(settingsInEffect: AdvertiseSettings) {
             advertising = true
             Log.i(TAG, "BLE HID advertising started")
-            postStatus("PocketPad BLE Gamepad is discoverable — add it from Windows Bluetooth settings")
+            postStatus(
+                (if (xinputExperimental) "Xbox Wireless Controller" else "PocketPad BLE Gamepad") +
+                    " is discoverable — add it from Windows Bluetooth settings"
+            )
         }
 
         override fun onStartFailure(errorCode: Int) {
