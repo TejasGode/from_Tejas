@@ -14,5 +14,5 @@
     <string name="status_permissions">Bluetooth permissions are required</string>
     <string name="status_discoverable_declined">Discoverable request declined — tap Pair and allow it</string>
     <string name="status_pair_hint">Add PocketPad BLE Gamepad from Windows Bluetooth settings.</string>
-    <string name="xinput_experimental_warning">EXPERIMENTAL: Uses Microsoft Xbox VID/PID for Windows XInput driver matching. Not licensed or endorsed by Microsoft; personal interoperability testing only.</string>
+    <string name="xinput_experimental_warning">LAB ONLY: Emulates Xbox Series X identity (Microsoft VID/PID and reference device metadata) for local XInput testing. Not licensed, endorsed, or approved by Microsoft. Do not distribute or sell.</string>
 </resources>
