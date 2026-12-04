@@ -8,6 +8,8 @@ internal sealed class MainForm : Form
     private readonly Label _status = new();
     private readonly CancellationTokenSource _shutdown = new();
     private readonly ControllerBridge _bridge;
+    private readonly NotifyIcon _tray;
+    private bool _allowExit;
 
     public MainForm()
     {
@@ -33,11 +35,64 @@ internal sealed class MainForm : Form
         Controls.Add(_log);
         Controls.Add(_status);
 
+        var menu = new ContextMenuStrip();
+        menu.Items.Add("Open PocketPad Companion", null, (_, _) => RestoreWindow());
+        menu.Items.Add("Exit", null, (_, _) => ExitApplication());
+
+        _tray = new NotifyIcon
+        {
+            Text = "PocketPad PC Gamepad Companion",
+            Icon = SystemIcons.Application,
+            ContextMenuStrip = menu,
+            Visible = true
+        };
+        _tray.DoubleClick += (_, _) => RestoreWindow();
+
         Shown += (_, _) =>
         {
             _ = Task.Run(() => _bridge.RunAsync(Handle, _shutdown.Token));
         };
-        FormClosing += (_, _) => _shutdown.Cancel();
+        Resize += (_, _) =>
+        {
+            if (WindowState == FormWindowState.Minimized)
+                HideToTray();
+        };
+        FormClosing += OnFormClosing;
+    }
+
+    private void OnFormClosing(object? sender, FormClosingEventArgs e)
+    {
+        if (!_allowExit)
+        {
+            e.Cancel = true;
+            HideToTray();
+            return;
+        }
+        _shutdown.Cancel();
+    }
+
+    private void HideToTray()
+    {
+        Hide();
+        ShowInTaskbar = false;
+        _tray.ShowBalloonTip(1800, "PocketPad is running",
+            "Your virtual gamepad stays active in the background.", ToolTipIcon.Info);
+    }
+
+    private void RestoreWindow()
+    {
+        Show();
+        ShowInTaskbar = true;
+        WindowState = FormWindowState.Normal;
+        Activate();
+    }
+
+    private void ExitApplication()
+    {
+        _allowExit = true;
+        _shutdown.Cancel();
+        _tray.Visible = false;
+        Close();
     }
 
     private void WriteStatus(string message)
@@ -48,6 +103,8 @@ internal sealed class MainForm : Form
             BeginInvoke(new Action(() =>
             {
                 if (!IsDisposed) _status.Text = message;
+                if (_tray.Visible)
+                    _tray.Text = message.Length > 63 ? message[..63] : message;
             }));
         }
         catch (InvalidOperationException) { }
@@ -71,6 +128,8 @@ internal sealed class MainForm : Form
     {
         _shutdown.Cancel();
         _shutdown.Dispose();
+        _tray.Visible = false;
+        _tray.Dispose();
         base.OnFormClosed(e);
     }
 }
