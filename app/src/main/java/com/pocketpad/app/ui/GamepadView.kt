@@ -17,6 +17,7 @@ import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.View
 import com.pocketpad.app.input.Buttons
+import com.pocketpad.app.input.ControllerButtonMap
 import com.pocketpad.app.input.GamepadState
 import com.pocketpad.app.input.GamepadInputMapper
 import kotlin.math.abs
@@ -294,7 +295,7 @@ class GamepadView @JvmOverloads constructor(
             Kind.LEFT_STICK -> applyStick(true, x, y)
             Kind.RIGHT_STICK -> applyStick(false, x, y)
             Kind.DPAD -> applyDpad(x, y)
-            Kind.FACE -> state.buttons[target.index] = true
+            Kind.FACE -> state.buttons[ControllerButtonMap.faceButton(target.index)] = true
             Kind.SHOULDER -> state.buttons[shoulderButton(target.index)] = true
             Kind.TRIGGER -> applyTrigger(target.index, y)
             Kind.CENTER -> state.buttons[centerButton(target.index)] = true
@@ -328,7 +329,7 @@ class GamepadView @JvmOverloads constructor(
             }
 
             Kind.DPAD -> state.hat = GamepadState.HAT_NEUTRAL
-            Kind.FACE -> state.buttons[target.index] = false
+            Kind.FACE -> state.buttons[ControllerButtonMap.faceButton(target.index)] = false
             Kind.SHOULDER -> state.buttons[shoulderButton(target.index)] = false
             Kind.TRIGGER -> {
                 if (target.index == 0) {
@@ -743,13 +744,10 @@ class GamepadView @JvmOverloads constructor(
     }
 
     private fun shoulderButton(index: Int): Int =
-        if (index == 0) Buttons.LB else Buttons.RB
+        ControllerButtonMap.shoulderButton(index)
 
-    private fun centerButton(index: Int): Int = when (index) {
-        0 -> Buttons.BACK
-        1 -> Buttons.START
-        else -> Buttons.GUIDE
-    }
+    private fun centerButton(index: Int): Int =
+        ControllerButtonMap.centerButton(index)
 
     private fun hatVector(hat: Int): Pair<Float, Float> {
         val angle = Math.toRadians((-90 + hat * 45).toDouble())
