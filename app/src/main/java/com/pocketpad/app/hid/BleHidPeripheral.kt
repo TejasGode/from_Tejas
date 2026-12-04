@@ -63,6 +63,7 @@ class BleHidPeripheral(
     private val inputNotificationsEnabled = ConcurrentHashMap.newKeySet<String>()
     private val batteryNotificationsEnabled = ConcurrentHashMap.newKeySet<String>()
     private val bondRequests = ConcurrentHashMap.newKeySet<String>()
+    private val negotiatedMtus = ConcurrentHashMap<String, Int>()
 
     @Volatile
     private var latestReport: ByteArray = encodeReport(GamepadState())
@@ -430,6 +431,8 @@ class BleHidPeripheral(
                     connectedDevices.remove(address)
                     inputNotificationsEnabled.remove(address)
                     batteryNotificationsEnabled.remove(address)
+                    negotiatedMtus.remove(address)
+                    negotiatedMtus.remove(address)
                     handler.post {
                         notificationQueue.reset()
                         sendNextReport()
@@ -629,6 +632,7 @@ class BleHidPeripheral(
         }
 
         override fun onMtuChanged(device: BluetoothDevice, mtu: Int) {
+            negotiatedMtus[safeAddress(device)] = mtu.coerceAtLeast(DEFAULT_ATT_MTU)
             Log.i(TAG, "BLE GATT MTU changed to $mtu")
         }
 
@@ -670,7 +674,8 @@ class BleHidPeripheral(
             )
             return
         }
-        val remaining = value.copyOfRange(offset, value.size)
+        val mtu = negotiatedMtus[safeAddress(device)] ?: DEFAULT_ATT_MTU
+        val remaining = GattReadResponseChunker.chunk(value, offset, mtu)
         server.sendResponse(device, requestId, BluetoothGatt.GATT_SUCCESS, offset, remaining)
     }
 
@@ -795,6 +800,7 @@ class BleHidPeripheral(
         inputNotificationsEnabled.clear()
         batteryNotificationsEnabled.clear()
         bondRequests.clear()
+        negotiatedMtus.clear()
         notificationQueue.reset()
         successfulNotificationCount = 0L
         started = false
@@ -820,6 +826,7 @@ class BleHidPeripheral(
         const val SERVICE_RETRY_MS = 250L
         const val REPORT_PACING_MS = 7L
         const val FAILED_REPORT_RETRY_MS = 50L
+        const val DEFAULT_ATT_MTU = 23
 
         val EMPTY = byteArrayOf()
         val HID_INFORMATION_VALUE = byteArrayOf(0x11, 0x01, 0x00, 0x02)
