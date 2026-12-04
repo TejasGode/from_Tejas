@@ -40,6 +40,27 @@ class GamepadReportTest {
     }
 
     @Test
+    fun everyStandardButtonHasItsOwnGenericHidBit() {
+        val buttonIndexes = listOf(
+            Buttons.A, Buttons.B, Buttons.X, Buttons.Y,
+            Buttons.LB, Buttons.RB, Buttons.BACK, Buttons.START,
+            Buttons.L3, Buttons.R3, Buttons.GUIDE
+        )
+        for (index in buttonIndexes) {
+            val state = GamepadState().apply { buttons[index] = true }
+            val report = GamepadReport.encode(state)
+            val byteIndex = index / 8
+            val bitMask = 1 shl (index % 8)
+            for (i in buttonIndexes) {
+                val expected = if (i == index) 1 else 0
+                val actual = (report[i / 8].toInt() ushr (i % 8)) and 1
+                assertEquals("button index $index independent from $i", expected, actual)
+            }
+            assertEquals(bitMask, (report[byteIndex].toInt() and 0xFF) and bitMask)
+        }
+    }
+
+    @Test
     fun stickAxesUseXyForLeftAndRxRyForRight() {
         val state = GamepadState().apply {
             leftX = 0
